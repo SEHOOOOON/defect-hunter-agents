@@ -305,7 +305,7 @@ def _walk_step(state: dict | None, rnd: random.Random, seen, sig_fn) -> dict:
             w[n] *= 0.1
         # 2026-11-29(D-76): 장비를 고르지 않아 제어 판이 꺼져 있으면(panel.active가 False) 제어 판 동작은 고르지 않음.
         # 이때는 탐색 프로그램이 누르기 전에 '전제 조건 안 맞음'으로 넘겨(vccs._require_panel_active) 아무것도 시험하지 않고
-        # 예산만 썼음(고친 판 7,000동작 두 번에서 무작위 구간의 29~30%, 'AI 호출'의 같은 구간은 2.4%). 위의 1/10과 달리 0인 것은
+        # 예산만 썼음(고친 판 7,000동작 두 번에서 무작위 구간의 약 23%, 'AI 호출'의 같은 구간은 2.4%). 위의 1/10과 달리 0인 것은
         # 실제로 눌러 보지 않아 '꺼져 보이는데 눌리는' 결함을 건드릴 수도 없기 때문
         if c["name"] in PANEL_ACTIONS and pan.get("active") is False:
             w[n] = 0.0

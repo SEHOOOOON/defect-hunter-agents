@@ -187,7 +187,7 @@ jobs:
           # 자체 점검(D-78): 실행 기록의 수만 세어 낭비·이상 신호를 띄움(정답은 안 봄, 알림용이라 실패해도 계속)
           mkdir -p docs/점검 && python tools/self_audit.py $(ls -d runs/*/) --md docs/점검/자체점검_클라우드.md || true
           # 리허설(D-80·D-81): 연습 사본(봉인 밖)의 채점 파일도 공개 저장소에 있어 여기서 채점. 결과 보고서(사람 검토·봉인 요약을 씀)는 만들지 않음
-          if [ "${{ needs.prepare.outputs.kind }}" = rehearsal ]; then python -m evaluation.report evaluation/plans/클라우드.json; exit 0; fi
+          if [ "${{ needs.prepare.outputs.kind }}" = rehearsal ]; then python -m evaluation.report evaluation/plans/클라우드.json || echo "결과표 만들기 실패(자체 점검은 그대로 올림)"; exit 0; fi
           python -m evaluation.report evaluation/plans/클라우드.json $([ "${{ needs.prepare.outputs.kind }}" != quick ] && echo --with-tc)
           python tools/final_report.py evaluation/plans/클라우드.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

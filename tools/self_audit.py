@@ -46,7 +46,7 @@ def phase(cid: str | None) -> str:
     if re.match(r"^(FA\d+-)?CH-A\d", cid) or cid.startswith("FA"):
         return "AI 설계"
     if cid.endswith(":A") or cid.endswith(":B"):
-        return "AI 설계" if re.match(r"^(FA\d+-)?CH-A\d", cid) else "두 길 비교"
+        return "두 길 비교"
     return "공통 앞부분"
 
 
@@ -118,9 +118,9 @@ def audit(run_dir: Path) -> tuple[dict, list[str]]:
     n_rel = sum(rel_res.values())
     if n_rel and rel_res.get("실행 오류(판정 안 함)", 0) / n_rel > LIMITS["relation_error_rate"]:
         flags.append(f"두 길 비교 {n_rel}개 중 {rel_res['실행 오류(판정 안 함)']}개가 실행 오류로 판정 못 함")
-    if budget and acted > budget * (1 + LIMITS["overrun_rate"]):
-        extra = f"(그중 상식 규칙 확인 {c['common_rule_actions']}동작, 'AI 호출'에만 있음 D-43)" if c.get("common_rule_actions") else ""
-        flags.append(f"예산 {budget}보다 {acted - budget}동작 더 누름({(acted - budget) / budget:.1%}){extra} — 방식끼리 비교할 때 실제 누른 수를 나란히")
+    common = c.get("common_rule_actions") or 0  # 'AI 호출'만 끝에 하는 상식 규칙 확인(D-43, 정해진 설계라 넘음으로 세지 않음)
+    if budget and acted - common > budget * (1 + LIMITS["overrun_rate"]):
+        flags.append(f"예산 {budget}보다 {acted - common - budget}동작 더 누름({(acted - common - budget) / budget:.1%}, 상식 규칙 확인 {common}동작은 뺌) — 방식끼리 비교할 때 실제 누른 수를 나란히")
     if budget and acted < budget * (1 - LIMITS["underrun_rate"]) and not led.get("counts", {}).get("explore_stopped"):
         flags.append(f"예산 {budget}보다 {budget - acted}동작 덜 누름({(budget - acted) / budget:.1%}), 멈춘 이유: {led.get('stopped')}")
     if fixed and dup / len(fixed) > LIMITS["dup_rate"]:
