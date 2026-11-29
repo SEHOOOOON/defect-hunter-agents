@@ -2683,9 +2683,6 @@
 
     function setPanelFan(speed) {
       pendingState.fanSpeed = speed;
-      const dev = devices.find(d => d.id === pendingState.id);
-      if (dev) dev.fanSpeed = speed;
-      renderGrid();
       editedFields.add('fanSpeed');
       updatePanelUI();
     }

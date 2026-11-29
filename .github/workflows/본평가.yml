@@ -1,6 +1,8 @@
 # 본 평가·빠른 확인(2026-11-29 낮, 분석 계획 v2·클라우드 계획 9~12절 반영). 공개 탐색 저장소의 .github/workflows/본평가.yml로 넣음.
 # 컴퓨터가 꺼져도 GitHub 클라우드에서 탐색 → 채점 → 결과표·결과 보고서까지 돎. 시트 2는 정답 내용을 보여 주므로 결과를 내려받아 이 컴퓨터에서 만듦.
-# 밤 예약(schedule)은 첫 본 평가가 끝날 때까지 뺌(통합 작업 목록 1-4: 예약은 늦어지거나 60일 활동 없으면 꺼질 수 있음).
+# 예약(schedule): 사용자 결정(2026-11-29 D-68)으로 첫 본 평가만 한 번 — 2026-11-30 03:00(한국) = 11-29 18:00(UTC).
+#   구독 5시간 한도가 낮 사용과 겹치지 않게 새벽에. GitHub 예약은 바쁘면 몇십 분 늦을 수 있음. 정기 밤 예약은 첫 본 평가 뒤에 정함.
+#   이 cron은 매년 11월 29일에 다시 맞으므로 본 평가가 끝나면 지움.
 # 외부 액션은 전체 커밋 지문으로 고정(태그는 옮겨질 수 있음). 버전은 뒤 주석.
 name: 본평가
 
@@ -13,6 +15,8 @@ on:
         options: [quick, merged]
         default: quick
         required: true
+  schedule:
+    - cron: "0 18 29 11 *"    # 한 번만: 2026-11-30 03:00(한국) 본 평가(merged). 끝나면 이 두 줄을 지움
 
 permissions:
   contents: read              # 기본은 읽기만. 결과를 results 가지에 올리는 채점 단계만 쓰기(아래)
@@ -37,12 +41,16 @@ jobs:
       - name: Claude Code 고정 버전(지문에 버전을 남김)
         run: npm install -g @anthropic-ai/claude-code@2.1.332
       - id: mk
-        name: 실행 목록 만들기
-        run: python -m evaluation.cloud matrix "${{ inputs.plan }}" >> "$GITHUB_OUTPUT"
+        name: 실행 목록 만들기(예약으로 시작하면 본 평가)
+        env:
+          PLAN: ${{ github.event_name == 'schedule' && 'merged' || inputs.plan }}
+        run: python -m evaluation.cloud matrix "$PLAN" >> "$GITHUB_OUTPUT"
       - name: 지문 찍기(손으로 잠그지 않고, 이 순간 코드의 지문을 결과와 함께 보관 — 계획 10절)
+        env:
+          PLAN: ${{ github.event_name == 'schedule' && 'merged' || inputs.plan }}
         run: |
           python -m evaluation.freeze write evaluation/results/지문_클라우드.json --part all
-          echo "{\"commit\": \"${GITHUB_SHA}\", \"plan\": \"${{ inputs.plan }}\"}" > evaluation/results/커밋_클라우드.json
+          echo "{\"commit\": \"${GITHUB_SHA}\", \"plan\": \"${PLAN}\", \"event\": \"${{ github.event_name }}\"}" > evaluation/results/커밋_클라우드.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: lock, path: "evaluation/results/*_클라우드.json", retention-days: 30, overwrite: true }
 

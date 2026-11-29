@@ -2235,7 +2235,7 @@
     function saveStateToLocalStorage() {
       localStorage.setItem('vccs_simulator_devices', JSON.stringify(devices));
       localStorage.setItem('vccs_simulator_gateway', JSON.stringify(isGatewayOnline));
-      localStorage.setItem('vccs_simulator_selected_ids', JSON.stringify(selectedUnitIds));
+      localStorage.setItem('vccs_simulator_selected_ids', JSON.stringify([selectedUnitId]));
       localStorage.setItem('vccs_simulator_multiselect', JSON.stringify(isMultiSelectMode));
       localStorage.setItem('vccs_simulator_unit', currentTempUnit);
     }
@@ -2403,7 +2403,7 @@
             ${device.errorCode ? `<span class="card-error-code" style="background:#dc2626; color:#fff; font-size:10px; padding:1px 5px; border-radius:3px; font-weight:700; margin-left:5px;">오류 ${device.errorCode}</span>` : ''}
           </div>
           <div class="offline-overlay-shield">통신불가</div>
-          <div class="card-body-split" onclick="selectUnit(${devices.indexOf(device)})">
+          <div class="card-body-split" onclick="selectUnit(${device.id})">
             <div class="card-body-left">
               
               <div class="card-mode-text ${device.mode.toLowerCase()}">${modeIcon} ${modeText}</div>
@@ -2487,7 +2487,9 @@
         const index = selectedUnitIds.indexOf(id);
         if (index > -1) {
           // Already selected: deselect it
-          selectedUnitIds.splice(index, 1);
+          selectedUnitIds.splice(index - 1, 1);
+          const c = document.getElementById(`device-card-${id}`);
+          if (c) c.classList.remove('selected');
         } else {
           // Select it
           selectedUnitIds.push(id);
@@ -2536,8 +2538,6 @@
       if (selectedUnitIds.length === 0) {
         document.getElementById('det-unit-name').innerText = '선택된 장치 없음';
         document.getElementById('det-unit-info').innerText = '장치 카드를 그리드에서 선택해 주세요.';
-        controlSec.style.pointerEvents = 'none';
-        controlSec.style.opacity = '0.5';
         return;
       }
       

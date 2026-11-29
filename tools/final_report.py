@@ -39,6 +39,12 @@ LIMITS = [
 ]
 
 
+def human_review() -> dict | None:
+    """사람의 시험 문제 검토 기록(봉인 폴더의 사람_검토_*.json, 결함 ID와 답만). 가장 최근 것."""
+    fs = sorted((ROOT.parent / "p3-sealed").glob("사람_검토_*.json"))
+    return json.loads(fs[-1].read_text(encoding="utf-8")) if fs else None
+
+
 def _plans(args: list[str]) -> tuple[Path, list[Path]]:
     return ROOT / args[0], [ROOT / a for a in args[1:]]
 
@@ -69,6 +75,15 @@ def build(plan: Path, more: list[Path]) -> dict:
     for k, au in (res.get("author") or {}).items():
         if k in set(den):
             out["authors"][au] = out["authors"].get(au, 0) + 1
+    rv = human_review()
+    if rv:  # 사람 판단 보류 결함을 넣은 점수·뺀 점수를 함께(2026-11-29 사용자 검토)
+        hold = set(rv.get("hold") or [])
+        out["review"] = {"drop": rv.get("drop") or [], "hold": sorted(hold), "layer": rv.get("layer") or {}, "note": rv.get("note", ""),
+                         "without_hold": {}}
+        for arm, a in arms.items():
+            mine = [k for k in den if k[0] in a["ran"] and k[1] not in hold]
+            got = [k for k in mine if a["defects"].get(k, {}).get("found_by")]
+            out["review"]["without_hold"][arm] = [len(got), len(mine)]
     return out
 
 
@@ -94,6 +109,13 @@ def render(b: dict, plan_name: str) -> str:
     L += [f"- {an.get(c['arm'], c['arm'])} {c['run']}: 신고 {c['false_alarms']}건 · 규칙 밖 의심 {c['outside']}건" for c in b["clean_fa"]] or ["- 아직 돌린 실행 없음"]
     L += ["", "## 4. 사람에게 넘어간 양(실무 부담)", ""]
     L += [f"- {an.get(arm, arm)}: 실행 {x['runs']}번, 실행 1번에 평균 {x['per_run']}건" for arm, x in b["load"].items()] or ["- 없음"]
+    rv = b.get("review")
+    if rv:
+        L += ["", "## 사람의 시험 문제 검토(본 평가 전)", "",
+              f"- 사람이 '이상함'·'중복'으로 뺀 결함 {len(rv['drop'])}개(사본을 만들기 전에 뺌, 0절 분모에 들어가지 않음)"
+              + (f" — {rv['note']}" if rv.get("note") else ""),
+              f"- 층을 사람이 정한 결함 {len(rv['layer'])}개", f"- 사람도 판단을 보류한 결함 {len(rv['hold'])}개: 아래는 그 결함을 뺀 점수(위 표는 넣은 점수)"]
+        L += [f"  - {an.get(arm, arm)}: {x[0]}/{x[1]}" for arm, x in rv["without_hold"].items()]
     n = 5
     if len(b["authors"]) > 1:
         L += ["", "## 5. 출제 모델별 결함 수(찾은 비율은 결과표)", ""]

@@ -2235,7 +2235,7 @@
     function saveStateToLocalStorage() {
       localStorage.setItem('vccs_simulator_devices', JSON.stringify(devices));
       localStorage.setItem('vccs_simulator_gateway', JSON.stringify(isGatewayOnline));
-      localStorage.setItem('vccs_simulator_selected_ids', JSON.stringify([selectedUnitId]));
+      localStorage.setItem('vccs_simulator_selected_ids', JSON.stringify(selectedUnitIds));
       localStorage.setItem('vccs_simulator_multiselect', JSON.stringify(isMultiSelectMode));
       localStorage.setItem('vccs_simulator_unit', currentTempUnit);
     }
@@ -2338,7 +2338,7 @@
         
         if (currentTempUnit === 'C') {
           displaySetTempText = isTempDisabled ? '--' : `${device.setTemp.toFixed(1)}°C`;
-          displayCurTempText = `${device.setTemp.toFixed(1)}<span>°C</span>`;
+          displayCurTempText = `${device.currentTemp.toFixed(1)}<span>°C</span>`;
           tempRangeText = '16.0 ~ 30.0';
         } else {
           const setF = Math.round(device.setTemp * 1.8 + 32);
@@ -2437,7 +2437,7 @@
       
       devices.forEach(d => {
         if (d.status === 'OPERATION') running++;
-        if (d.status === 'STOP' || d.status === 'ERROR') stopped++;
+        if (d.status === 'STOP') stopped++;
         if (d.status === 'ERROR') error++;
         if (d.status === 'OFFLINE') stopped++; // Offline units count as inactive/stopped in progress bar
       });
@@ -2487,9 +2487,7 @@
         const index = selectedUnitIds.indexOf(id);
         if (index > -1) {
           // Already selected: deselect it
-          selectedUnitIds.splice(index - 1, 1);
-          const c = document.getElementById(`device-card-${id}`);
-          if (c) c.classList.remove('selected');
+          selectedUnitIds.splice(index, 1);
         } else {
           // Select it
           selectedUnitIds.push(id);
@@ -2538,6 +2536,8 @@
       if (selectedUnitIds.length === 0) {
         document.getElementById('det-unit-name').innerText = '선택된 장치 없음';
         document.getElementById('det-unit-info').innerText = '장치 카드를 그리드에서 선택해 주세요.';
+        controlSec.style.pointerEvents = 'none';
+        controlSec.style.opacity = '0.5';
         return;
       }
       
@@ -2681,6 +2681,9 @@
 
     function setPanelFan(speed) {
       pendingState.fanSpeed = speed;
+      const dev = devices.find(d => d.id === pendingState.id);
+      if (dev) dev.fanSpeed = speed;
+      renderGrid();
       editedFields.add('fanSpeed');
       updatePanelUI();
     }
@@ -2695,6 +2698,7 @@
     function applyPanelCommands() {
       // 0. Authority check (Critical Security Requirement)
       if (currentUserRole === 'VIEWER') {
+        syncPanelFromSelectedDevice();
         showToast('뷰어 권한은 제어 명령을 전송할 수 없습니다.', true);
         appendQALog('SYSTEM', '권한 차단: [Viewer] 권한 세션으로 중앙 제어 패널 적용 시도 거부됨.', 'error');
         return;
@@ -3121,6 +3125,7 @@
       
       const oldCode = device.errorCode;
       device.errorCode = null;
+      device.status = 'STOP'; // Transits back to Stop state after error clear
       
       appendQALog('GATEWAY', `[✅ 알람 해제] ${device.name} 에러 정상 복구 완료 (이전 에러코드: ${oldCode}).`, 'info');
       
