@@ -105,6 +105,7 @@ def cmd_collect(dl: str, kind: str) -> int:
             j["summary"] = {"actions": led["counts"]["actions"], "confirmed": led["counts"]["confirmed"],
                             "exec_errors": led["counts"].get("exec_errors"),
                             "cost_usd": round(sum(c.get("total_cost_usd") or 0 for c in led["calls"]), 3)}
+    PLAN.parent.mkdir(parents=True, exist_ok=True)  # 공개 저장소에는 옛 계획 폴더가 없음(2026-11-29 클라우드 빠른 확인이 찾음)
     PLAN.write_text(json.dumps({"made": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": f"cloud-{kind}",
                                 "ai_cap_usd": None, "jobs": jobs}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     done = sum(1 for j in jobs if j["status"] == "끝남")

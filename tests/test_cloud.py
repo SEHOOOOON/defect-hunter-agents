@@ -58,3 +58,25 @@ def test_일_하나_판단(tmp_path):
     assert cloud.cmd_check(str(d)) == 1
     _ledger(d)
     assert cloud.cmd_check(str(d)) == 0
+
+
+def test_원장_형식은_클라우드_실행_번호를_받음():
+    """2026-11-29 클라우드 빠른 확인이 찾음: 원장 형식의 실행 번호 조건이 'R + 숫자 3자리'뿐이라 'K-clean-1'에서 저장이 멈췄음."""
+    import re
+    from pathlib import Path
+    schema = json.loads((Path(cloud.ROOT) / "docs/계약/schemas/ledger.schema.json").read_text(encoding="utf-8"))
+    pat = schema["properties"]["run_id"]["pattern"]
+    for rid in ("R047", "K-clean-1", "A-MN-01-3", "K-MH-01-2"):
+        assert re.fullmatch(pat, rid)
+
+
+def test_모으기는_계획_폴더가_없어도_됨(monkeypatch, tmp_path):
+    """공개 저장소에는 evaluation/plans 폴더가 없음 → 모으기가 만들어야 함."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    monkeypatch.setattr(cloud, "ROOT", root)
+    monkeypatch.setattr(cloud, "PLAN", root / "evaluation" / "plans" / "클라우드.json")
+    monkeypatch.setattr(cloud, "jobs_for", lambda kind: _jobs()[2:])
+    (tmp_path / "dl").mkdir()
+    cloud.cmd_collect(str(tmp_path / "dl"), "quick")
+    assert (root / "evaluation" / "plans" / "클라우드.json").exists()
