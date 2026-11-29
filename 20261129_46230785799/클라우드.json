@@ -1,0 +1,18 @@
+{
+ "made": "2026-11-29T06:01:19+00:00",
+ "kind": "cloud-quick",
+ "ai_cap_usd": null,
+ "jobs": [
+  {
+   "job": "K-clean-1",
+   "group": "clean",
+   "arm": "code_only",
+   "target": "clean",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  }
+ ]
+}
