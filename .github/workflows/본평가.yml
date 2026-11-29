@@ -15,7 +15,7 @@ on:
         default: quick
         required: true
   push:                       # 밤사이 보완 에이전트(D-81)가 고친 가지를 올리면 그 가지로 리허설을 한 번 더 돎(기본 가지 push는 안 돎)
-    branches: ["claude/rehearsal-fix**"]
+    branches: ["claude/rehearsal-fix**", "claude/run-**"]   # D-85: 'claude/run-quick-…'·'run-smoke-…'·'run-merged-…'·그 밖은 리허설(예약 대신 클라우드 에이전트가 가지를 올려 시작)
 
 permissions:
   contents: read              # 기본은 읽기만. 결과를 results 가지에 올리는 채점 단계만 쓰기(아래)
@@ -41,7 +41,7 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.332
       - name: 비밀값이 비어 있지 않은지(본 평가·미리 본 평가만, 값은 안 보임 — 비어 있으면 몇 시간 돌기 전에 멈춤)
         env:
-          PLAN: ${{ (github.event_name == 'schedule' || github.event_name == 'push') && 'rehearsal' || inputs.plan }}
+          PLAN: ${{ github.event_name == 'push' && (contains(github.ref_name, 'run-quick') && 'quick' || contains(github.ref_name, 'run-smoke') && 'smoke' || contains(github.ref_name, 'run-merged') && 'merged' || 'rehearsal') || inputs.plan }}
           T1: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           T2: ${{ secrets.SEALED_REPO_TOKEN }}
         run: |
@@ -64,11 +64,11 @@ jobs:
       - id: mk
         name: 실행 목록 만들기(예약으로 시작하면 본 평가)
         env:
-          PLAN: ${{ (github.event_name == 'schedule' || github.event_name == 'push') && 'rehearsal' || inputs.plan }}
+          PLAN: ${{ github.event_name == 'push' && (contains(github.ref_name, 'run-quick') && 'quick' || contains(github.ref_name, 'run-smoke') && 'smoke' || contains(github.ref_name, 'run-merged') && 'merged' || 'rehearsal') || inputs.plan }}
         run: python -m evaluation.cloud matrix "$PLAN" >> "$GITHUB_OUTPUT"
       - name: 지문 찍기(손으로 잠그지 않고, 이 순간 코드의 지문을 결과와 함께 보관 — 계획 10절)
         env:
-          PLAN: ${{ (github.event_name == 'schedule' || github.event_name == 'push') && 'rehearsal' || inputs.plan }}
+          PLAN: ${{ github.event_name == 'push' && (contains(github.ref_name, 'run-quick') && 'quick' || contains(github.ref_name, 'run-smoke') && 'smoke' || contains(github.ref_name, 'run-merged') && 'merged' || 'rehearsal') || inputs.plan }}
         run: |
           python -m evaluation.freeze write evaluation/results/지문_클라우드.json --part all
           echo "{\"commit\": \"${GITHUB_SHA}\", \"plan\": \"${PLAN}\", \"event\": \"${{ github.event_name }}\"}" > evaluation/results/커밋_클라우드.json
