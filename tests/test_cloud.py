@@ -80,3 +80,15 @@ def test_모으기는_계획_폴더가_없어도_됨(monkeypatch, tmp_path):
     (tmp_path / "dl").mkdir()
     cloud.cmd_collect(str(tmp_path / "dl"), "quick")
     assert (root / "evaluation" / "plans" / "클라우드.json").exists()
+
+
+def test_미리_본_평가는_본_평가와_같은_길을_작게(monkeypatch):
+    """미리 본 평가(smoke): 사본마다·v2에 'AI 미호출' 씨앗 1, 'AI 호출'은 3번 돌리는 두 사본(첫째 보통·어려움)에만, 예산은 작게."""
+    from evaluation import run_eval
+    copies = [{"name": "MN-01", "kind": "보통"}, {"name": "MN-02", "kind": "보통"}, {"name": "MH-01", "kind": "어려움"}]
+    real = run_eval.merged_plan
+    monkeypatch.setattr(run_eval, "merged_plan", lambda targets="boards", budget=7000: real(copies, targets, budget))
+    jobs = cloud.jobs_for("smoke")
+    assert sorted(j["job"] for j in jobs if j["arm"] == "ai_team") == ["A-MH-01-1", "A-MN-01-1"]
+    assert sorted(j["job"] for j in jobs if j["arm"] == "code_only") == ["K-MH-01-1", "K-MN-01-1", "K-MN-02-1", "K-clean-1"]
+    assert all(j["seed"] == 1 and j["budget"] <= 1000 for j in jobs)

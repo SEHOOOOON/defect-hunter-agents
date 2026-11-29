@@ -10,9 +10,9 @@ on:
   workflow_dispatch:          # 버튼(GitHub 웹·휴대폰 앱). 쓰기 권한이 있는 사람만 누를 수 있음
     inputs:
       plan:
-        description: "실행 종류: quick = 빠른 확인('탐색 중 AI 미호출' 1번, 고친 판 v2), merged = 본 평가(사본 n장, 4n + 6번, 분석 계획 v2)"
+        description: "실행 종류: quick = 빠른 확인('탐색 중 AI 미호출' 1번, 고친 판 v2), smoke = 미리 본 평가(본 평가와 같은 길을 작게, AI 2번), merged = 본 평가(사본 n장, 4n + 6번, 분석 계획 v2)"
         type: choice
-        options: [quick, merged]
+        options: [quick, smoke, merged]
         default: quick
         required: true
   schedule:
@@ -126,7 +126,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: defect-hunter-agents }
       - name: 정답 저장소(채점 단계만, 읽기 전용 열쇠)
-        if: needs.prepare.outputs.kind == 'merged'
+        if: needs.prepare.outputs.kind != 'quick'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/defect-hunter-sealed
@@ -146,7 +146,7 @@ jobs:
         env: { PYTHONIOENCODING: utf-8 }
         run: |
           python -m evaluation.cloud collect _dl "${{ needs.prepare.outputs.kind }}"
-          python -m evaluation.report evaluation/plans/클라우드.json $([ "${{ needs.prepare.outputs.kind }}" = merged ] && echo --with-tc)
+          python -m evaluation.report evaluation/plans/클라우드.json $([ "${{ needs.prepare.outputs.kind }}" != quick ] && echo --with-tc)
           python tools/final_report.py evaluation/plans/클라우드.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

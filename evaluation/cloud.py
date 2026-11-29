@@ -38,7 +38,18 @@ def jobs_for(kind: str) -> list[dict]:
                  "run_id": None, "status": "대기"}]
     if kind == "merged":
         return run_eval.merged_plan(targets=BOARDS)
-    raise SystemExit(f"실행 종류는 quick 또는 merged: {kind}")
+    if kind == "smoke":
+        # 미리 본 평가(2026-11-29, 본 평가 전 클라우드 확인): 본 평가와 같은 길(사본 판·구독 토큰으로 AI·정답 저장소 열쇠·채점·
+        # 고정 TC·결과 올리기)을 작게. 'AI 미호출'은 사본마다·v2에 씨앗 1번 1,000동작, 'AI 호출'은 첫째 보통·어려운 결함 사본에 600동작
+        jobs = run_eval.merged_plan(targets=BOARDS)
+        firsts = {j["group"] for j in jobs if j["arm"] == "ai_team" and j["seed"] == 2}  # 3번 돌리는 두 사본 = 첫째 보통·어려움
+        out = []
+        for j in jobs:
+            if j["seed"] != 1 or (j["arm"] == "ai_team" and j["group"] not in firsts):
+                continue
+            out.append({**j, "budget": 600 if j["arm"] == "ai_team" else 1000})
+        return out
+    raise SystemExit(f"실행 종류는 quick, smoke 또는 merged: {kind}")
 
 
 def _compact(x) -> str:
