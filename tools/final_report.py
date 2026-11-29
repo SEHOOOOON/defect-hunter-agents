@@ -62,7 +62,12 @@ def build(plan: Path, more: list[Path]) -> dict:
         rows = [r for r in a["rows"] if not r["status"].startswith("알려진")]
         rep = [r for r in rows if r.get("kind") != "outside"]
         ok = sum(1 for r in rep if r["status"] in ("찾음", "중복"))
+        # 층별(2026-11-29 QA 검증): '추가 기준'·'규칙 밖'은 'AI 호출'에만 판정관이 있어 합계는 AI 쪽에 구조적으로 유리 →
+        # 두 방식이 같은 조건인 'P1 기준'(1층)을 따로 보임
+        by_layer = {ly: [sum(1 for k in got if allk[k].get("layer") == ly), sum(1 for k in mine if allk[k].get("layer") == ly)]
+                    for ly in ("1층", "2층", "기준 밖")}
         out["arms"][arm] = {"runs": a["runs"], "found": len(got), "total": len(mine), "ci": [round(lo, 3), round(hi, 3)],
+                            "by_layer": by_layer,
                             "reports": len(rep), "reports_matched": ok, "cost": a["cost"],  # 반올림은 표에서 한 번만(결과표와 같은 값)
                             "by_seed": dict(a["by_seed"]) if "by_seed" in a else {}}
         hk = [k for k in mine if allk[k].get("hard")]
@@ -100,6 +105,13 @@ def render(b: dict, plan_name: str) -> str:
         pct = f"{100 * x['found'] / x['total']:.0f}%" if x["total"] else "-"
         L.append(f"| {an.get(arm, arm)} | {x['runs']} | {x['found']}/{x['total']} ({pct}) | {100 * x['ci'][0]:.0f}~{100 * x['ci'][1]:.0f}% | "
                  f"{x['reports']} | {x['reports_matched']} | ${x['cost']:.2f} |")
+    L += ["", "### 층별(공정한 비교는 'P1 기준' 줄)", "",
+          "- 'P1 기준' 결함은 두 방식이 같은 규칙 카드로 판정하므로 탐색 능력을 같은 조건에서 견줍니다. "
+          "'추가 기준'(안내 문구의 뜻)과 '규칙 밖' 결함은 **'탐색 중 AI 호출'에만 판정관(AI)이 있어** 'AI 미호출'은 구조적으로 찾기 어렵습니다 — 이 두 줄의 차이는 '판정관을 붙인 효과'로 읽습니다.", "",
+          "| 방식 | P1 기준 | 추가 기준 | 규칙 밖 |", "|---|---|---|---|"]
+    for arm, x in b["arms"].items():
+        bl = x.get("by_layer") or {}
+        L.append(f"| {an.get(arm, arm)} | " + " | ".join(f"{bl.get(ly, [0, 0])[0]}/{bl.get(ly, [0, 0])[1]}" for ly in ("1층", "2층", "기준 밖")) + " |")
     L += ["", "- '탐색 중 AI 미호출'은 사본마다 3번 돌려 **2번 이상 찾은 결함만** 셉니다(다수결). '탐색 중 AI 호출'도 3번 돌린 사본은 같은 다수결입니다.",
           "- 95% 구간은 참고용입니다(결함끼리 서로 상관없다는 가정, 상관은 반영 안 함). 주 결과는 위 사본별 표입니다.", "",
           "## 2. 사람이 찾기 어려운 결함(어려운 시험 문제)", "",

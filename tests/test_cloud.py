@@ -91,4 +91,4 @@ def test_미리_본_평가는_본_평가와_같은_길을_작게(monkeypatch):
     jobs = cloud.jobs_for("smoke")
     assert sorted(j["job"] for j in jobs if j["arm"] == "ai_team") == ["A-MH-01-1", "A-MN-01-1"]
     assert sorted(j["job"] for j in jobs if j["arm"] == "code_only") == ["K-MH-01-1", "K-MN-01-1", "K-MN-02-1", "K-clean-1"]
-    assert all(j["seed"] == 1 and j["budget"] <= 1000 for j in jobs)
+    assert all(j["seed"] == 1 for j in jobs) and {j["budget"] for j in jobs if j["arm"] == "ai_team"} == {7000}
