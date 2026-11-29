@@ -30,7 +30,8 @@ from evaluation import run_eval  # noqa: E402
 BOARDS = "boards"  # 공개 저장소 안의 사본 판 폴더(D-62 ⑤: 판 파일만, 정답은 비공개 저장소)
 PLAN = ROOT / "evaluation" / "plans" / "클라우드.json"
 RESULT_FILES = ["evaluation/results/클라우드.md", "docs/결과_보고서.md", "docs/결과_보고서.json", "evaluation/plans/클라우드.json",
-                "evaluation/results/지문_클라우드.json"]
+                "evaluation/results/지문_클라우드.json",
+                "docs/점검/자체점검_클라우드.md"]  # 자체 점검(D-78), 리허설은 이것으로 밤사이 보완 에이전트가 봄(D-81)
 
 
 def jobs_for(kind: str) -> list[dict]:
@@ -174,7 +175,7 @@ def cmd_publish(gh_run: str) -> int:
             n += 1
     _git("add", "-A", cwd=work)
     _git("-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-         "commit", "-m", f"본 평가 결과 문서({stamp}, 실행 {gh_run})", cwd=work)
+         "commit", "-m", f"결과 문서({stamp}, 실행 {gh_run})", cwd=work)
     _git("push", "origin", "results", cwd=work)
     print(f"results 가지에 문서 {n}개 올림 → {dest.name}/")
     return 0

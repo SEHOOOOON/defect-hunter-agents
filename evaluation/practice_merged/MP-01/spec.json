@@ -1,0 +1,401 @@
+{
+ "variant_id": "MP-01",
+ "kind": "연습",
+ "merged_from": [
+  "DV-01",
+  "DV-02",
+  "DV-03",
+  "DV-04",
+  "DV-05",
+  "DV-06",
+  "DV-07"
+ ],
+ "author_model": "섞임(결함마다 적음)",
+ "defects": [
+  {
+   "defect_id": "DV-01-a",
+   "type": 19,
+   "group": "다",
+   "layer": "1층",
+   "severity": "Major",
+   "summary": "복수 적용에서 마지막으로 선택한 장비에는 적용되지 않음(일괄 적용 누락)",
+   "patches": [
+    {
+     "search": "      let partialLocked = 0;\n\n      selectedUnitIds.forEach(uid => {\n        const device = devices.find(d => d.id === uid);\n        ",
+     "replace": "      let partialLocked = 0;\n\n      selectedUnitIds.slice(0, Math.max(1, selectedUnitIds.length - 1)).forEach(uid => {\n        const device = devices.find(d => d.id === uid);\n        "
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "toggle_multi"
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 2
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 3
+      }
+     },
+     {
+      "name": "set_fan",
+      "args": {
+       "fan": "HIGH"
+      }
+     },
+     {
+      "name": "apply"
+     }
+    ],
+    "expect": {
+     "kind": "value",
+     "rule_id": "R-FAN-001-1",
+     "field": "fanSpeed"
+    }
+   },
+   "patches_v1": [
+    {
+     "search": "      let lockedCount = 0;\n\n      selectedUnitIds.forEach(uid => {",
+     "replace": "      let lockedCount = 0;\n\n      selectedUnitIds.slice(0, Math.max(1, selectedUnitIds.length - 1)).forEach(uid => {"
+    }
+   ],
+   "rebased": "옛 고친 판 → v2(3방향 합치기, D-56)",
+   "from_variant": "DV-01",
+   "author_model": "claude-opus-5-5"
+  },
+  {
+   "defect_id": "DV-02-a",
+   "type": 9,
+   "group": "나",
+   "layer": "1층",
+   "severity": "Major",
+   "summary": "게이트웨이 복구 뒤 오류 장비가 ERROR가 아니라 STOP이 됨",
+   "patches": [
+    {
+     "search": "          if (device.errorCode) {\n            device.status = 'ERROR';",
+     "replace": "          if (device.errorCode && device.status !== 'OFFLINE') {\n            device.status = 'ERROR';"
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "setup_error",
+      "args": {
+       "dev_id": 5,
+       "code": "CH05"
+      }
+     },
+     {
+      "name": "setup_gateway",
+      "args": {
+       "online": false
+      }
+     },
+     {
+      "name": "setup_gateway",
+      "args": {
+       "online": true
+      }
+     }
+    ],
+    "expect": {
+     "kind": "value",
+     "rule_id": "R-GATEWAY-002-1",
+     "field": "status"
+    }
+   },
+   "from_variant": "DV-02",
+   "author_model": "claude-opus-5-5"
+  },
+  {
+   "defect_id": "DV-03-a",
+   "type": 11,
+   "group": "라",
+   "layer": "1층",
+   "severity": "Major",
+   "summary": "풍량 MED가 카드에 '강풍'으로 표시됨",
+   "patches": [
+    {
+     "search": "<span>중풍</span>",
+     "replace": "<span>강풍</span>"
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 6
+      }
+     },
+     {
+      "name": "set_fan",
+      "args": {
+       "fan": "MED"
+      }
+     },
+     {
+      "name": "apply"
+     }
+    ],
+    "expect": {
+     "kind": "value",
+     "rule_id": "R-FAN-001-2",
+     "field": "fanSpeed"
+    }
+   },
+   "from_variant": "DV-03",
+   "author_model": "claude-opus-5-5"
+  },
+  {
+   "defect_id": "DV-04-a",
+   "type": 20,
+   "group": "마",
+   "layer": "2층",
+   "severity": "Major",
+   "summary": "VIEWER 차단 안내가 '잠금 상태' 때문이라고 잘못 안내함(의미 유형)",
+   "patches": [
+    {
+     "search": "showToast('뷰어 권한은 제어 명령을 전송할 수 없습니다.', true);",
+     "replace": "showToast('잠금 상태의 기기는 제어할 수 없습니다.', true);"
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "setup_role",
+      "args": {
+       "role": "VIEWER"
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 2
+      }
+     },
+     {
+      "name": "set_power",
+      "args": {
+       "on": true
+      }
+     },
+     {
+      "name": "apply"
+     }
+    ],
+    "expect": {
+     "kind": "toast",
+     "contains": "잠금 상태의 기기는 제어할 수 없습니다"
+    }
+   },
+   "from_variant": "DV-04",
+   "author_model": "claude-opus-5-5"
+  },
+  {
+   "defect_id": "DV-04-b",
+   "type": 2,
+   "group": "가",
+   "layer": "1층",
+   "severity": "Major",
+   "summary": "°F에서 °C로 바꾸면 모든 장비의 내부 설정 온도가 정수로 반올림됨",
+   "patches": [
+    {
+     "search": "      currentTempUnit = unit;\n      const cBtn = document.getElementById('unit-c-btn');",
+     "replace": "      currentTempUnit = unit;\n      if (unit === 'C') devices.forEach(d => { d.setTemp = Math.round(d.setTemp); });\n      const cBtn = document.getElementById('unit-c-btn');"
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "switch_unit",
+      "args": {
+       "unit": "F"
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 3
+      }
+     },
+     {
+      "name": "temp_up"
+     },
+     {
+      "name": "apply"
+     },
+     {
+      "name": "switch_unit",
+      "args": {
+       "unit": "C"
+      }
+     }
+    ],
+    "expect": {
+     "kind": "value",
+     "rule_id": "R-TEMP-002-1",
+     "field": "setTemp"
+    }
+   },
+   "patches_v1": [
+    {
+     "search": "    function switchTempUnit(unit) {\n      currentTempUnit = unit;",
+     "replace": "    function switchTempUnit(unit) {\n      currentTempUnit = unit;\n      if (unit === 'C') devices.forEach(d => { d.setTemp = Math.round(d.setTemp); });"
+    }
+   ],
+   "rebased": "옛 고친 판 → v2(3방향 합치기, D-56)",
+   "from_variant": "DV-04",
+   "author_model": "claude-opus-5-5"
+  },
+  {
+   "defect_id": "DV-05-a",
+   "type": 0,
+   "group": "밖",
+   "layer": "기준 밖",
+   "severity": "Major",
+   "summary": "섭씨에서 온도 − 버튼이 한 번에 2°C씩 내려감(+ 버튼은 1°C). 범위(16~30) 안이라 규칙 카드로는 안 잡힘",
+   "patches": [
+    {
+     "search": "        const target = pendingState.setTemp + val;",
+     "replace": "        const target = pendingState.setTemp + (val < 0 ? val * 2 : val);"
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 3
+      }
+     },
+     {
+      "name": "temp_up"
+     },
+     {
+      "name": "temp_down"
+     },
+     {
+      "name": "apply"
+     }
+    ],
+    "expect": {
+     "kind": "diff"
+    }
+   },
+   "from_variant": "DV-05",
+   "author_model": "claude-opus-5-5"
+  },
+  {
+   "defect_id": "DV-06-a",
+   "type": 0,
+   "group": "밖",
+   "layer": "기준 밖",
+   "severity": "Major",
+   "summary": "복수 선택을 끄면 마지막에 누른 장비가 아니라 처음 선택돼 있던 장비가 남음(패널 대기값은 마지막 장비 것이라 엉뚱한 장비에 적용될 수 있음)",
+   "patches": [
+    {
+     "search": "          const keepId = selectedUnitIds[selectedUnitIds.length - 1];",
+     "replace": "          const keepId = selectedUnitIds[0];"
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "toggle_multi"
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 2
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 5
+      }
+     },
+     {
+      "name": "toggle_multi"
+     }
+    ],
+    "expect": {
+     "kind": "diff"
+    }
+   },
+   "from_variant": "DV-06",
+   "author_model": "claude-opus-5-5"
+  },
+  {
+   "defect_id": "DV-07-a",
+   "type": 19,
+   "group": "다",
+   "layer": "1층",
+   "severity": "Major",
+   "hard": "조건 3개",
+   "summary": "화씨 화면에서 오류 장비가 먼저 들어간 여러 대 적용을 하면, 그 뒤 장비들의 설정 온도가 바뀌지 않음",
+   "patches": [
+    {
+     "search": "          if (device.mode !== 'FAN' && device.mode !== 'DRY') {\n            changes.push(`설정온도:",
+     "replace": "          if (device.mode !== 'FAN' && device.mode !== 'DRY' && !(errorCount > 0 && currentTempUnit === 'F')) {\n            changes.push(`설정온도:"
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "switch_unit",
+      "args": {
+       "unit": "F"
+      }
+     },
+     {
+      "name": "setup_error",
+      "args": {
+       "dev_id": 3,
+       "code": "CH05"
+      }
+     },
+     {
+      "name": "toggle_multi"
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 5
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 7
+      }
+     },
+     {
+      "name": "temp_up"
+     },
+     {
+      "name": "apply"
+     }
+    ],
+    "expect": {
+     "kind": "diff"
+    }
+   },
+   "patches_v1": [
+    {
+     "search": "          if (pendingState.mode !== 'FAN' && pendingState.mode !== 'DRY') {\n            changes.push(`설정온도:",
+     "replace": "          if (pendingState.mode !== 'FAN' && pendingState.mode !== 'DRY' && !(errorCount > 0 && currentTempUnit === 'F')) {\n            changes.push(`설정온도:"
+    }
+   ],
+   "rebased": "v2 코드에 맞게 손으로 다시 씀(같은 결함, D-56)",
+   "from_variant": "DV-07",
+   "author_model": "claude-opus-5-5"
+  }
+ ]
+}

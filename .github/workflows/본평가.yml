@@ -15,6 +15,8 @@ on:
         options: [quick, smoke, merged, rehearsal]
         default: quick
         required: true
+  push:                       # 밤사이 보완 에이전트(D-81)가 고친 가지를 올리면 그 가지로 리허설을 한 번 더 돎(기본 가지 push는 안 돎)
+    branches: ["claude/rehearsal-fix**"]
   schedule:
     - cron: "0 18 29 11 *"    # 한 번만: 2026-11-30 03:00(한국) 리허설(rehearsal, D-80: 본 평가는 미룸). 끝나면 이 두 줄을 지움
 
@@ -42,7 +44,7 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.332
       - name: 비밀값이 비어 있지 않은지(본 평가·미리 본 평가만, 값은 안 보임 — 비어 있으면 몇 시간 돌기 전에 멈춤)
         env:
-          PLAN: ${{ github.event_name == 'schedule' && 'rehearsal' || inputs.plan }}
+          PLAN: ${{ (github.event_name == 'schedule' || github.event_name == 'push') && 'rehearsal' || inputs.plan }}
           T1: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           T2: ${{ secrets.SEALED_REPO_TOKEN }}
         run: |
@@ -65,11 +67,11 @@ jobs:
       - id: mk
         name: 실행 목록 만들기(예약으로 시작하면 본 평가)
         env:
-          PLAN: ${{ github.event_name == 'schedule' && 'rehearsal' || inputs.plan }}
+          PLAN: ${{ (github.event_name == 'schedule' || github.event_name == 'push') && 'rehearsal' || inputs.plan }}
         run: python -m evaluation.cloud matrix "$PLAN" >> "$GITHUB_OUTPUT"
       - name: 지문 찍기(손으로 잠그지 않고, 이 순간 코드의 지문을 결과와 함께 보관 — 계획 10절)
         env:
-          PLAN: ${{ github.event_name == 'schedule' && 'rehearsal' || inputs.plan }}
+          PLAN: ${{ (github.event_name == 'schedule' || github.event_name == 'push') && 'rehearsal' || inputs.plan }}
         run: |
           python -m evaluation.freeze write evaluation/results/지문_클라우드.json --part all
           echo "{\"commit\": \"${GITHUB_SHA}\", \"plan\": \"${PLAN}\", \"event\": \"${{ github.event_name }}\"}" > evaluation/results/커밋_클라우드.json
@@ -184,8 +186,8 @@ jobs:
           python -m evaluation.cloud collect _dl "${{ needs.prepare.outputs.kind }}"
           # 자체 점검(D-78): 실행 기록의 수만 세어 낭비·이상 신호를 띄움(정답은 안 봄, 알림용이라 실패해도 계속)
           mkdir -p docs/점검 && python tools/self_audit.py $(ls -d runs/*/) --md docs/점검/자체점검_클라우드.md || true
-          # 리허설(D-80)은 연습 사본의 '결함 하나 되돌린 판'이 이 컴퓨터에만 있어 채점은 아침에 이 컴퓨터에서 함
-          if [ "${{ needs.prepare.outputs.kind }}" = rehearsal ]; then exit 0; fi
+          # 리허설(D-80·D-81): 연습 사본(봉인 밖)의 채점 파일도 공개 저장소에 있어 여기서 채점. 결과 보고서(사람 검토·봉인 요약을 씀)는 만들지 않음
+          if [ "${{ needs.prepare.outputs.kind }}" = rehearsal ]; then python -m evaluation.report evaluation/plans/클라우드.json; exit 0; fi
           python -m evaluation.report evaluation/plans/클라우드.json $([ "${{ needs.prepare.outputs.kind }}" != quick ] && echo --with-tc)
           python tools/final_report.py evaluation/plans/클라우드.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -200,6 +202,5 @@ jobs:
             defect-hunter-agents/docs/결과_보고서.json
             defect-hunter-agents/docs/점검/자체점검_클라우드.md
       - name: results 가지에 결과 문서만 올림(휴대폰에서 바로 보기)
-        if: needs.prepare.outputs.kind != 'rehearsal'
         working-directory: defect-hunter-agents
         run: python -m evaluation.cloud publish "${{ github.run_id }}"

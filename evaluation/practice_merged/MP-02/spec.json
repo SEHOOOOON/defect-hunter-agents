@@ -1,0 +1,147 @@
+{
+ "variant_id": "MP-02",
+ "kind": "연습",
+ "merged_from": [
+  "DV-08",
+  "DV-09"
+ ],
+ "author_model": "섞임(결함마다 적음)",
+ "defects": [
+  {
+   "defect_id": "DV-08-a",
+   "type": 18,
+   "group": "바",
+   "layer": "1층",
+   "severity": "Major",
+   "hard": "누적",
+   "summary": "같은 장비에 적용을 세 번 이상 하면 그때부터 풍량 변경이 반영되지 않음",
+   "patches": [
+    {
+     "search": "        if (req.includes('fanSpeed') && device.fanSpeed !== pendingState.fanSpeed) {\n          changes.push(`풍량:",
+     "replace": "        device.cmdCount = (device.cmdCount || 0) + 1;\n        if (req.includes('fanSpeed') && device.fanSpeed !== pendingState.fanSpeed && device.cmdCount <= 2) {\n          changes.push(`풍량:"
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 2
+      }
+     },
+     {
+      "name": "set_fan",
+      "args": {
+       "fan": "HIGH"
+      }
+     },
+     {
+      "name": "apply"
+     },
+     {
+      "name": "set_fan",
+      "args": {
+       "fan": "LOW"
+      }
+     },
+     {
+      "name": "apply"
+     },
+     {
+      "name": "set_fan",
+      "args": {
+       "fan": "MED"
+      }
+     },
+     {
+      "name": "apply"
+     }
+    ],
+    "expect": {
+     "kind": "diff"
+    }
+   },
+   "patches_v1": [
+    {
+     "search": "        if (device.fanSpeed !== pendingState.fanSpeed) {\n          changes.push(`풍량:",
+     "replace": "        device.cmdCount = (device.cmdCount || 0) + 1;\n        if (device.fanSpeed !== pendingState.fanSpeed && device.cmdCount <= 2) {\n          changes.push(`풍량:"
+    }
+   ],
+   "rebased": "v2 코드에 맞게 손으로 다시 씀(같은 결함, D-56)",
+   "from_variant": "DV-08",
+   "author_model": "claude-opus-5-5"
+  },
+  {
+   "defect_id": "DV-09-a",
+   "type": 19,
+   "group": "다",
+   "layer": "1층",
+   "severity": "Major",
+   "hard": "규모",
+   "summary": "여러 대를 6대 이상 골라 한 번에 적용하면 앞의 5대만 반영되고 나머지는 조용히 빠짐(안내는 5대 성공)",
+   "patches": [
+    {
+     "search": "      selectedUnitIds.forEach(uid => {\n        const device = devices.find(d => d.id === uid);\n        \n        // 2. Error",
+     "replace": "      selectedUnitIds.slice(0, 5).forEach(uid => {\n        const device = devices.find(d => d.id === uid);\n        \n        // 2. Error"
+    }
+   ],
+   "observe": {
+    "steps": [
+     {
+      "name": "toggle_multi"
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 1
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 2
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 3
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 5
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 6
+      }
+     },
+     {
+      "name": "select_card",
+      "args": {
+       "dev_id": 7
+      }
+     },
+     {
+      "name": "set_power",
+      "args": {
+       "on": true
+      }
+     },
+     {
+      "name": "apply"
+     }
+    ],
+    "expect": {
+     "kind": "diff"
+    }
+   },
+   "from_variant": "DV-09",
+   "author_model": "claude-opus-5-5"
+  }
+ ]
+}

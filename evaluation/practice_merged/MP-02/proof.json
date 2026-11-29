@@ -1,0 +1,40 @@
+{
+ "variant_id": "MP-02",
+ "variant_sha256": "5372A7F522AD4852BBF312D5C07E408B49E2581E90382E7A6B146BD2BD3574E4",
+ "proofs": [
+  {
+   "defect_id": "DV-08-a",
+   "observable": true
+  },
+  {
+   "defect_id": "DV-09-a",
+   "observable": true
+  }
+ ],
+ "verdicts": [
+  {
+   "order": 9,
+   "defect_id": "DV-08-a",
+   "from_variant": "DV-08",
+   "group": "바",
+   "layer": "1층",
+   "status": "받음",
+   "copy": "MP-02",
+   "moved_because": [
+    "같은 모양"
+   ]
+  },
+  {
+   "order": 10,
+   "defect_id": "DV-09-a",
+   "from_variant": "DV-09",
+   "group": "다",
+   "layer": "1층",
+   "status": "받음",
+   "copy": "MP-02",
+   "moved_because": [
+    "다른 결함과 같은 곳을 바꿈"
+   ]
+  }
+ ]
+}
