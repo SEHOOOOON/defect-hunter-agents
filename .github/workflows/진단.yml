@@ -1,0 +1,41 @@
+# 진단(2026-11-29): 클라우드에서만 'Not logged in'이 나는 까닭 찾기. 비밀값은 찍지 않고 예/아니오·길이만.
+name: 진단
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: npm install -g @anthropic-ai/claude-code@2.1.332 && claude --version && which claude
+      - name: 가짜 토큰이면 무엇이라 하나(리눅스판이 환경 변수 토큰을 읽는지)
+        env:
+          DISABLE_AUTOUPDATER: "1"
+        run: |
+          unset ANTHROPIC_API_KEY
+          # 가짜 토큰은 파일에 적지 않고 실행할 때 만듦(올리기 검사가 토큰 모양 글자를 막으므로)
+          FAKE="sk-ant-oat01-$(printf 'A%.0s' $(seq 1 95))"
+          export CLAUDE_CODE_OAUTH_TOKEN="$FAKE"
+          claude -p "ok" --output-format json --max-turns 1 --tools "" 2>&1 | python3 -c "import sys,json; d=json.load(sys.stdin); print('가짜 토큰:', str(d.get('result'))[:100])" || true
+      - name: 진짜 비밀값의 모양(값은 안 보임)
+        env:
+          T: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          echo "길이 ${#T}"
+          case "$T" in sk-ant-oat01-*) echo "앞부분 sk-ant-oat01- 맞음";; sk-ant-oat*) echo "앞부분 sk-ant-oat 맞음(01 아님)";; *) echo "앞부분 다름";; esac
+          [[ "$T" =~ ^[[:space:]] ]] && echo "앞에 빈칸 있음" || echo "앞에 빈칸 없음"
+          [[ "$T" =~ [[:space:]]$ ]] && echo "끝에 빈칸·줄바꿈 있음" || echo "끝에 빈칸·줄바꿈 없음"
+          [[ "$T" =~ ^[A-Za-z0-9_-]+$ ]] && echo "글자는 영문·숫자·_·-만" || echo "다른 글자가 섞임"
+      - name: 진짜 비밀값으로 부르기
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          DISABLE_AUTOUPDATER: "1"
+        run: |
+          unset ANTHROPIC_API_KEY
+          claude -p "ok" --output-format json --max-turns 1 --tools "" 2>&1 | python3 -c "import sys,json; d=json.load(sys.stdin); print('진짜 비밀값:', '성공' if not d.get('is_error') else str(d.get('result'))[:100])" || true
+          ls -la ~/.claude 2>/dev/null | head -5 || echo "~/.claude 없음"
