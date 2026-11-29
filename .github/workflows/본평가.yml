@@ -40,6 +40,17 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Claude Code 고정 버전(지문에 버전을 남김)
         run: npm install -g @anthropic-ai/claude-code@2.1.332
+      - name: 비밀값이 비어 있지 않은지(본 평가·미리 본 평가만, 값은 안 보임 — 비어 있으면 몇 시간 돌기 전에 멈춤)
+        env:
+          PLAN: ${{ github.event_name == 'schedule' && 'merged' || inputs.plan }}
+          T1: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          T2: ${{ secrets.SEALED_REPO_TOKEN }}
+        run: |
+          if [ "$PLAN" = quick ]; then echo "빠른 확인은 비밀값을 쓰지 않음"; exit 0; fi
+          ok=0
+          [ -n "$T1" ] && echo "CLAUDE_CODE_OAUTH_TOKEN 있음(${#T1}자)" || { echo "CLAUDE_CODE_OAUTH_TOKEN 비어 있음"; ok=1; }
+          [ -n "$T2" ] && echo "SEALED_REPO_TOKEN 있음(${#T2}자)" || { echo "SEALED_REPO_TOKEN 비어 있음"; ok=1; }
+          exit $ok
       - id: mk
         name: 실행 목록 만들기(예약으로 시작하면 본 평가)
         env:
@@ -97,6 +108,16 @@ jobs:
         with: { python-version: "3.10" }
       - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
       - run: npm install -g @anthropic-ai/claude-code@2.1.332
+      - name: 구독 로그인 확인(아주 짧은 호출 1번 — 안 되면 탐색 전에 멈춤, 2026-11-29 미리 본 평가가 찾음)
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          DISABLE_AUTOUPDATER: "1"
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo "구독 토큰 비밀값(CLAUDE_CODE_OAUTH_TOKEN)이 비어 있음 → 저장소 Settings에서 값을 넣으세요"; exit 1; fi
+          echo "구독 토큰 길이 ${#CLAUDE_CODE_OAUTH_TOKEN}자(값은 안 보임)"
+          unset ANTHROPIC_API_KEY
+          claude -p "ok" --output-format json --max-turns 1 --tools "" > login.json 2>&1 || true
+          python -c "import json,sys; d=json.load(open('login.json')); bad=d.get('is_error'); print('로그인 확인:', '실패 - ' + str(d.get('result'))[:100] if bad else '성공'); sys.exit(1 if bad else 0)"
       - name: 탐색 중 AI 호출(구독 토큰은 비밀값으로만, 화면·기록에 나오지 않음)
         env:
           PYTHONIOENCODING: utf-8
