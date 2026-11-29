@@ -1,4 +1,4 @@
-"""탐색 1회 실행. 실행: python -m hunter.run --target original [--charters systematic] [--budget 2000] [--headed] [--no-ai]
+"""탐색 1회 실행. 실행: python -m hunter.run --target original [--charters systematic] [--budget 2000] [--headed] [--no-ai | --no-cause]
 
 - 차터: `skeleton`(1단계 한 줄 흐름, 정해진 차터 하나) 또는 `systematic`(비교군 '코드만'의 체계적 조합 차터).
   탐색 설계관(AI)이 라운드마다 차터를 내는 탐색 루프는 3단계에서 붙입니다.
@@ -141,6 +141,9 @@ def main(argv=None) -> int:
     ap.add_argument("--headed", action="store_true", help="브라우저를 화면에 띄워 보면서 실행")
     ap.add_argument("--slow-ms", type=int, default=250, help="--headed일 때 동작 사이 쉬는 시간(밀리초, 시연용)")
     ap.add_argument("--no-ai", action="store_true", help="원인 분석관(AI)을 부르지 않음")
+    ap.add_argument("--no-cause", action="store_true",
+                    help="원인 분석관(AI)만 부르지 않음 — 탐색 설계관·의미 판정관·기준 밖 검토는 그대로(--charters ai와 같이 씀). "
+                         "2026-11-29 D-75: 미리 본 평가에서 한 실행에 59번 불려 구독 5시간 한도에 걸림, 찾기·채점과 무관")
     ap.add_argument("--run-id", help="실행 번호를 직접 정함(클라우드: 일마다 따로 도는 기계라 R001이 겹치므로 일 이름을 씀, 2026-11-29)")
     a = ap.parse_args(argv)
     if a.run_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}", a.run_id):
@@ -206,14 +209,15 @@ def main(argv=None) -> int:
         log(f"  누르기: {ex.n_actions}번({t_explore:.0f}초) · 탐색 계획 {len(ex.charters_done)}개 · 눌러지지 않은 동작 {len(ex.exec_errors)}번 · "
             f"결함 같은 곳 {len(ex.candidates)}군데 · 판단 보류 목록에 걸려 세지 않은 것 {sum(ex.held.values())}번 · "
             f"눌렀는데 아무것도 안 바뀐 단서 {sum(ex.hints.values())}번")
-        found, suspects, ccalls, cut = confirm(quiet, target, out, run_id, ex, rules, rule_by_id, env, not a.no_ai, a.max_confirm, log,
+        use_cause = not (a.no_ai or a.no_cause)  # 원인 분석관을 부를지(D-75)
+        found, suspects, ccalls, cut = confirm(quiet, target, out, run_id, ex, rules, rule_by_id, env, use_cause, a.max_confirm, log,
                                                use_known=a.target == "original")
         calls += ccalls
         sem = None
         if a.charters == "ai" and not a.no_judge:
             jcalls, sem = loop.judge(out, ex, rules, run_id, log)
             calls += jcalls
-            sfound, scalls = loop.semantic_confirm(out, ex, sem, rule_by_id, target, env, not a.no_ai, log, run_id)
+            sfound, scalls = loop.semantic_confirm(out, ex, sem, rule_by_id, target, env, use_cause, log, run_id)
             found += sfound
             calls += scalls
         common_used = 0
@@ -240,7 +244,8 @@ def main(argv=None) -> int:
                    "judge_prompt_sha256": sha(ROOT / "agents/semantic_judge.md"),
                    "outside_prompt_sha256": sha(ROOT / "agents/anomaly_review.md"),
                    "common_rules_sha256": sha(ROOT / "rules/상식_규칙.yaml") if (ROOT / "rules/상식_규칙.yaml").exists() else None,
-                   "charters": a.charters, "seed": a.seed, "charter_count": len(ex.charters_done)},
+                   "charters": a.charters, "seed": a.seed, "charter_count": len(ex.charters_done),
+                   "cause_analyst": use_cause},  # 원인 분석관을 불렀는지(D-75: 본 평가는 두 방식 모두 끔)
         "env": {**env, "Claude Code": claude_runner.cli_version() if calls else "(호출 없음)"},
         "budget": {"actions": budget, "rounds": a.rounds if a.charters == "ai" else 1, "max_confirm": a.max_confirm},
         "rounds": rounds, "semantic": sem,

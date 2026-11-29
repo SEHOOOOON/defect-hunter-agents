@@ -140,7 +140,7 @@ jobs:
           set +e
           export CLAUDE_CODE_OAUTH_TOKEN="$(printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | tr -d '[:space:]')"   # 빈칸·줄바꿈 지움(위와 같음)
           timeout 300m python -m hunter.run --target "${{ matrix.target }}" --charters ai --budget ${{ matrix.budget }} \
-            --seed ${{ matrix.seed }} --run-id "${{ matrix.job }}"
+            --seed ${{ matrix.seed }} --no-cause --run-id "${{ matrix.job }}"   # 원인 분석관 끔(D-75, 사용량)
           rc=$?
           mkdir -p "runs/${{ matrix.job }}" && echo $rc > "runs/${{ matrix.job }}/exit_code"
           [ -f "runs/${{ matrix.job }}/steps.jsonl" ] && gzip -9 "runs/${{ matrix.job }}/steps.jsonl"

@@ -38,7 +38,9 @@ SEALED_TARGETS = ROOT.parent / "p3-sealed" / "targets"
 # 14:50 AI 짧은 연습이 찾은 보고서 버그(재현 기록 없는 신고에서 멈춤)를 고쳐 다시 잠금(D-65). 탐지·판정은 그대로
 # 15:00 클라우드 빠른 확인이 찾은 두 곳(원장 형식의 실행 번호 조건, 공개 저장소에 계획 폴더 없음)을 고쳐 다시 잠금(D-66)
 # 17:10 사람 검토 반영(사본 다시 만듦, 분석 계획 v2 실행표 22행)·미리 본 평가(smoke) 더해 평가 틀만 다시 잠금(D-68·D-69). 탐색 프로그램은 _5 그대로
-FREEZES = [ROOT / "docs/고정/엔진_20261129_5.json", ROOT / "docs/고정/평가틀_20261129_8.json"]  # 17:40 시트 2 눈가림·분석 계획 v2 5-14(D-72) 뒤 마지막 잠금
+# 17:40 시트 2 눈가림·분석 계획 v2 5-14(D-72) 뒤 잠금(엔진 _5·평가틀 _8)
+# 22:40 원인 분석관 끄기 옵션(--no-cause, D-75: 미리 본 평가가 구독 5시간 한도에 걸림)을 더해 둘 다 다시 잠금. 탐지·판정은 그대로
+FREEZES = [ROOT / "docs/고정/엔진_20261129_6.json", ROOT / "docs/고정/평가틀_20261129_9.json"]
 
 
 def main_plan() -> list[dict]:
@@ -258,6 +260,8 @@ def run(plan_path: Path, only: str | None, max_jobs: int | None, skip_freeze: bo
                 "--seed", str(job["seed"])]
         if job["arm"] == "code_only":
             args.append("--no-ai")
+        else:
+            args.append("--no-cause")  # 원인 분석관은 두 방식 모두 부르지 않음(D-75, 클라우드 설정과 같음)
         print(f"[실행기 {worker}] [{job['job']}] {job['arm']} · {job['target']} · 씨앗 {job['seed']} 시작 {datetime.now().strftime('%H:%M')}", flush=True)
         try:
             r = subprocess.run(args, cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
