@@ -1,0 +1,678 @@
+# 규칙 카드 초안(기준 정리관 AI, 사람 승인 전). 승인 전에는 탐색에 쓰지 않습니다.
+- id: R-ENV-001-1
+  source: REQ-ENV-001
+  template: screen_equals_internal
+  params:
+    field: name
+    screen: cards
+    expected_count: 16
+    expected_values: IDU-00~IDU-15
+    internal_count: 16
+  check: code
+  note: 화면 카드가 16개이고 IDU-00~IDU-15가 빠짐없이 한 번씩 나오며, 내부 장비 수도 16이어야 함
+- id: R-ENV-001-2
+  source: REQ-ENV-001, 2절 식별자와 기본 상태
+  template: range
+  params:
+    field: id
+    min: 1
+    max: 16
+    distinct_from: name
+  check: code
+  note: 내부 숫자 ID는 1~16이고, 화면 표시명(IDU-00~15)과 같은 값으로 섞어 쓰지 않음(3절 제약사항)
+- id: R-ENV-001-3
+  source: REQ-ENV-001, 2절 식별자와 기본 상태
+  template: screen_equals_internal
+  params:
+    when: 저장 상태가 없는 최초 로드
+    expected:
+      status: STOP
+      mode: COOL
+      setTemp: 24
+      fanSpeed: LOW
+      locked: false
+      role: ADMIN
+      gateway_online: true
+    scope: 16대 모두
+  check: code
+  note: 최초 로드 기본값을 화면과 내부에서 모두 확인
+- id: R-SELECT-001-1
+  source: REQ-SELECT-001, 3절 상태 정합성
+  template: screen_equals_internal
+  params:
+    field: selected
+    screen: cards 선택 강조
+  check: code
+  note: 카드에 강조된 장비 집합과 내부 selected 목록이 같아야 함
+- id: R-SELECT-001-2
+  source: REQ-SELECT-001, 3절 정상 동작 2
+  template: range
+  params:
+    field: len(selected)
+    min: 0
+    max: 1
+    when: 단일 선택 상태
+    expect: 마지막으로 선택한 장비만 남음
+  check: code
+  note: 단일 선택이면 마지막으로 선택한 한 대만 남아야 함
+- id: R-SELECT-001-3
+  source: REQ-SELECT-001, 3절 정상 동작 3
+  template: request_applied
+  params:
+    fields:
+    - selected
+    targets: 복수 선택 상태에서 누른 장비
+    expect: 선택 목록에 없던 장비는 추가되고 있던 장비는 제거되며, 나머지 목록은 유지
+  check: code
+  note: 복수 선택 시 누를 때마다 추가·제거되는지 확인
+- id: R-SELECT-001-4
+  source: REQ-SELECT-001, 3절 정상 동작 4 및 예외 처리
+  template: blocked_unchanged
+  params:
+    condition: len(selected) == 0
+    allowed: []
+    notice_required: true
+    panel_disabled: true
+  check: code
+  note: 선택된 장비가 없으면 제어 패널이 비활성 상태이고, 적용해도 장비가 바뀌지 않으며 사유를 안내해야 함
+- id: R-OVERVIEW-001-1
+  source: REQ-OVERVIEW-001, 3절 상태 정합성
+  template: sum
+  params:
+    parts:
+    - run
+    - stop
+    - error
+    total: 16
+  check: code
+  note: 게이트웨이가 끊겨 모두 OFFLINE일 때 어떻게 세는지는 질문으로 남김
+- id: R-OVERVIEW-001-2
+  source: REQ-OVERVIEW-001
+  template: screen_equals_internal
+  params:
+    field: overview
+    mapping:
+      run: count(status == OPERATION)
+      stop: count(status == STOP)
+      error: count(status == ERROR)
+  check: code
+  note: 요약 수가 내부 status 개수와 같아야 함. OFFLINE 장비를 어디에 세는지는 질문으로 남김
+- id: R-MONITOR-001-1
+  source: REQ-MONITOR-001
+  template: screen_equals_internal
+  params:
+    field: currentTemp
+    screen: cards 현재 온도
+    unit_conversion: unit == F이면 화씨로 바꿔 비교
+  check: code
+  note: 카드의 현재 온도는 내부 currentTemp와 같아야 하고, 설정 온도와 구분되어 표시되어야 함
+- id: R-MONITOR-001-2
+  source: REQ-MONITOR-001
+  template: screen_equals_internal
+  params:
+    field: setTemp
+    screen: cards 설정 온도
+    when: mode in [COOL, HEAT, AUTO]
+    otherwise:
+      when: mode in [FAN, DRY]
+      display: '---'
+    unit_conversion: unit == F이면 화씨로 바꿔 비교
+  check: code
+  note: 온도를 쓰는 모드에서는 setTemp를 표시하고, FAN·DRY에서는 비활성 표시(---)를 사용
+- id: R-CONTROL-001-1
+  source: REQ-CONTROL-001, 4절 정상 동작 2
+  template: blocked_unchanged
+  params:
+    condition: pending 변경 후 적용 전
+    allowed: []
+    notice_required: false
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  note: 대기값만 바꾸고 적용하지 않았을 때는 화면 카드와 내부 장비 상태가 그대로여야 함
+- id: R-CONTROL-001-2
+  source: REQ-CONTROL-001, 4절 정상 동작 1
+  template: screen_equals_internal
+  params:
+    field: pending
+    compare: 선택한 장비의 현재 상태
+    when: 장비 선택 직후
+  check: code
+  note: 장비를 선택하면 그 장비의 현재 상태가 대기값으로 표시되어야 함
+- id: R-CONTROL-001-3
+  source: REQ-CONTROL-001
+  template: screen_equals_internal
+  params:
+    field: pending
+    compare: 표시 기준 장비의 실제 상태
+    when: 적용 처리 후(성공·부분 성공·차단 모두)
+    forbid: 차단된 대기값이 패널에 남음
+  check: code
+  note: 적용한 뒤에는 제어 패널이 실제 장비 상태를 다시 보여주고, 차단된 값이 남아 있으면 안 됨. 복수 선택일 때 표시 기준 장비가 어느 것인지는 질문으로 남김
+- id: R-CONTROL-001-4
+  source: REQ-CONTROL-001, 4절 정상 동작 4
+  template: request_applied
+  params:
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    targets: 허용된 선택 장비
+    compare: 화면(cards)과 내부 둘 다
+  check: code
+  note: 적용 후 허용 장비는 화면과 내부가 모두 대기값으로 바뀌어야 함
+- id: R-POWER-001-1
+  source: REQ-POWER-001
+  template: request_applied
+  params:
+    fields:
+    - status
+    values:
+    - OPERATION
+    - STOP
+    targets: 허용된 선택 장비
+  check: code
+  note: 전원을 적용하면 내부 status가 고른 값(OPERATION 또는 STOP)이 되어야 함
+- id: R-POWER-001-2
+  source: REQ-POWER-001
+  template: screen_equals_internal
+  params:
+    field: status
+    screen: cards 상태 표시
+  check: code
+  note: 카드 상태 표시가 내부 status와 같아야 함. 카드 상태 라벨이 정해져 있지 않아 질문으로 남김
+- id: R-AUTH-001-1
+  source: REQ-AUTH-001, 4절 예외 처리
+  template: blocked_unchanged
+  params:
+    condition: role == VIEWER
+    allowed: []
+    notice_required: true
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  note: VIEWER 권한으로 적용하면 대상 장비가 그대로이고 차단 안내가 나와야 함. 역할 전환 화면은 범위 밖이므로 '준비 상태'로만 만듦
+- id: R-BATCH-001-1
+  source: REQ-BATCH-001
+  template: request_applied
+  params:
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    targets: 복수 선택 중 허용된 장비 각각
+    compare: 화면(cards)과 내부 둘 다
+  check: code
+  note: 복수 선택한 허용 장비가 하나하나 모두 요청값으로 바뀌어야 함
+- id: R-BATCH-001-2
+  source: REQ-BATCH-001, 4절 대안 동작·제약사항, 8절 품질 요구사항
+  template: semantic
+  params:
+    question: 허용 장비와 차단 장비가 섞인 복수 적용에서 허용 장비만 반영되었을 때, 안내가 전체 성공처럼 보이지 않고 일부만 처리되었다는 결과와 맞는가
+  check: ai
+  note: 부분 성공을 전체 성공으로 안내하면 결함. 정확한 문구는 판단하지 않음
+- id: R-BATCH-002-1
+  source: REQ-BATCH-002, 4절 상태 정합성
+  template: non_target_unchanged
+  params:
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    - errorCode
+  check: code
+  note: 선택하지 않은 장비는 적용 전후 상태가 같아야 함
+- id: R-BATCH-002-2
+  source: REQ-BATCH-002, 4절 정상 동작 5
+  template: blocked_unchanged
+  params:
+    condition: 복수 선택 중 차단 조건에 해당하는 장비(locked == true 또는 status == ERROR)
+    allowed:
+    - 잠금 해제(locked 장비에만)
+    notice_required: true
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    - errorCode
+  check: code
+  note: 복수 적용에서는 장비마다 따로 검사함. 차단된 장비는 그대로이고, 같이 선택된 허용 장비는 반영되어야 함
+- id: R-MODE-001-1
+  source: REQ-MODE-001
+  template: request_applied
+  params:
+    fields:
+    - mode
+    values:
+    - COOL
+    - HEAT
+    - FAN
+    - DRY
+    - AUTO
+    targets: 허용된 선택 장비
+  check: code
+  note: 다섯 모드 모두 적용 후 내부 mode가 고른 값이어야 함
+- id: R-MODE-001-2
+  source: REQ-MODE-001
+  template: screen_equals_internal
+  params:
+    field: mode
+    screen:
+    - cards
+    - 제어 패널 활성 모드
+  check: code
+  note: 적용 후 제어 패널, 카드, 내부 mode가 모두 같아야 함
+- id: R-MODE-002-1
+  source: REQ-MODE-002, 5절 정상 동작
+  template: screen_equals_internal
+  params:
+    field: panel_temp
+    when: mode in [FAN, DRY]
+    display: '---'
+    temp_buttons: disabled
+  check: code
+  note: FAN·DRY에서는 온도 ± 버튼이 disabled이고 설정 온도가 ---로 표시되어야 함
+- id: R-MODE-002-2
+  source: REQ-MODE-002, 5절 정상 동작(FAN·DRY에서 COOL·HEAT·AUTO로 전환)
+  template: screen_equals_internal
+  params:
+    field: panel_temp
+    when: FAN·DRY에서 mode in [COOL, HEAT, AUTO]로 전환
+    display: setTemp 값(단위 반영)
+    temp_buttons: enabled
+  check: code
+  note: 온도를 쓰는 모드로 돌아오면 온도 입력이 다시 켜지고 값이 표시되어야 함(모드를 바꿀 때 함께 갱신)
+- id: R-MODE-002-3
+  source: REQ-MODE-002, 5절 예외 처리
+  template: blocked_unchanged
+  params:
+    condition: mode in [FAN, DRY]에서 온도 변경 요청
+    allowed: []
+    notice_required: false
+    fields:
+    - setTemp
+  check: code
+  note: FAN·DRY에서는 패널의 온도 변경이 적용되지 않아야 함(화면·내부 setTemp 모두). SRS에 안내가 필요하다는 말이 없어 notice_required는 false로 둠
+- id: R-TEMP-001-1
+  source: REQ-TEMP-001
+  template: range
+  params:
+    field: setTemp
+    min: 16
+    max: 30
+    unit: C
+    when: mode in [COOL, HEAT, AUTO]
+  check: code
+  note: 내부 설정 온도는 언제나 16~30°C 안이어야 함
+- id: R-TEMP-001-2
+  source: REQ-TEMP-001
+  template: request_applied
+  params:
+    fields:
+    - setTemp
+    targets: 허용된 선택 장비
+    when: 요청값 16~30°C 안
+  check: code
+  note: 범위 안 온도 요청은 반영되어야 함
+- id: R-TEMP-001-3
+  source: REQ-TEMP-001, 5절 예외 처리·상태 정합성
+  template: blocked_unchanged
+  params:
+    condition: 온도 요청이 16°C 미만 또는 30°C 초과(경계값 16·30에서 ±1)
+    allowed: []
+    notice_required: true
+    fields:
+    - setTemp
+    compare: 화면(cards, panel_temp)과 내부 둘 다
+  check: code
+  note: 범위 밖 요청은 막히고 화면·내부 설정 온도가 그대로여야 함. 5절 출력에 '제한 범위 안내'가 있어 안내 필요로 둠(질문 참고)
+- id: R-TEMP-002-1
+  source: REQ-TEMP-002, 5절 정상 동작
+  template: non_target_unchanged
+  params:
+    trigger: 단위 전환(°C↔°F)
+    scope: 모든 장비
+    fields:
+    - setTemp
+    - currentTemp
+    internal_unit: C
+  check: code
+  note: 단위를 바꿔도 내부 온도는 같은 섭씨 값이어야 함
+- id: R-TEMP-002-2
+  source: REQ-TEMP-002
+  template: screen_equals_internal
+  params:
+    field: setTemp
+    screen:
+    - cards
+    - panel_temp
+    when: unit == F
+    conversion: F = C × 9/5 + 32
+    unit_label: °F
+  check: code
+  note: 화씨 표시가 내부 섭씨 값을 바꾼 값과 같아야 함. 반올림 방식은 정해지지 않아 질문으로 남김
+- id: R-TEMP-002-3
+  source: REQ-TEMP-002, 5절 정상 동작
+  template: range
+  params:
+    field: panel_temp
+    min: 61
+    max: 86
+    when: unit == F and mode in [COOL, HEAT, AUTO]
+  check: code
+  note: 화씨 화면의 설정 범위는 61~86°F
+- id: R-FAN-001-1
+  source: REQ-FAN-001
+  template: request_applied
+  params:
+    fields:
+    - fanSpeed
+    values:
+    - LOW
+    - MED
+    - HIGH
+    - AUTO
+    targets: 허용된 선택 장비
+  check: code
+  note: 적용 후 내부 fanSpeed가 고른 코드와 같아야 함
+- id: R-FAN-001-2
+  source: REQ-FAN-001, REQ-STATE-001
+  template: screen_equals_internal
+  params:
+    field: fanSpeed
+    screen: cards
+    labels:
+      MED: 중풍
+      HIGH: 강풍
+  check: code
+  note: MED는 중풍, HIGH는 강풍으로 표시. LOW·AUTO 라벨은 SRS에 없어 질문으로 남김
+- id: R-LOCK-001-1
+  source: REQ-LOCK-001, 4절 정상 동작 6
+  template: blocked_unchanged
+  params:
+    condition: locked == true
+    allowed:
+    - 잠금 해제
+    notice_required: true
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+  check: code
+  note: 잠긴 장비에서는 잠금 해제 말고 모든 명령이 막히고 상태가 그대로이며 차단 안내가 나와야 함
+- id: R-LOCK-001-2
+  source: REQ-LOCK-001, 4절 정상 동작 6
+  template: request_applied
+  params:
+    fields:
+    - locked
+    values:
+    - false
+    targets: 잠긴 장비 중 다른 차단 조건이 없는 장비
+  check: code
+  note: 잠긴 장비에도 잠금 해제 명령은 반영되어야 함
+- id: R-ERROR-001-1
+  source: REQ-ERROR-001, 6절 상태 정합성
+  template: screen_equals_internal
+  params:
+    field: status
+    when: errorCode != null
+    expected: ERROR
+    also:
+      field: errorCode
+      screen: cards에 오류 코드 표시
+  check: code
+  note: 오류 장비(CH05·CH21 준비 상태)는 카드에 ERROR와 오류 코드가 보이고 내부와 같아야 함
+- id: R-ERROR-001-2
+  source: REQ-ERROR-001, 4절 예외 처리, 7절 정상 동작
+  template: blocked_unchanged
+  params:
+    condition: status == ERROR
+    allowed: []
+    notice_required: true
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    - errorCode
+  check: code
+  note: 오류 장비에 대한 중앙 명령은 막히고 상태가 그대로여야 함. 인수 기준에는 안내가 없지만 7절 '차단 결과는 Toast로 안내'에 따라 안내 필요로 둠
+- id: R-ERROR-002-1
+  source: REQ-ERROR-002
+  template: screen_equals_internal
+  params:
+    when: 오류 해제 후
+    expected:
+      errorCode: null
+      status: STOP
+    screen: cards
+  check: code
+  note: 오류를 해제하면 오류 코드가 없어지고 카드와 내부가 모두 STOP이어야 함. 엔진 동작 목록에 '오류 해제'가 없어 질문으로 남김
+- id: R-GATEWAY-001-1
+  source: REQ-GATEWAY-001, 6절 정상 동작
+  template: screen_equals_internal
+  params:
+    field: status
+    when: gateway_online == false
+    expected: OFFLINE
+    scope: 16대 모두
+    screen: cards
+  check: code
+  note: 게이트웨이가 끊기면 모든 장비가 화면과 내부 모두 OFFLINE이어야 함
+- id: R-GATEWAY-001-2
+  source: REQ-GATEWAY-001, 4절 예외 처리
+  template: blocked_unchanged
+  params:
+    condition: gateway_online == false
+    allowed: []
+    notice_required: true
+    panel_disabled: true
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  note: 게이트웨이가 끊긴 동안에는 중앙 제어가 꺼지고, 명령을 시도해도 상태가 바뀌지 않아야 함
+- id: R-GATEWAY-002-1
+  source: REQ-GATEWAY-002, 6절 정상 동작
+  template: screen_equals_internal
+  params:
+    field: status
+    when: 게이트웨이 복구 직후
+    expected:
+      errorCode != null: ERROR
+      otherwise: STOP
+    screen: cards
+  check: code
+  note: 복구되면 오류 장비는 ERROR, 나머지는 STOP으로 바뀌어야 함. 엔진 준비 상태에 '복구'가 없어 질문으로 남김
+- id: R-STATE-001-1
+  source: REQ-STATE-001, 7절 상태 정합성
+  template: screen_equals_internal
+  params:
+    fields:
+    - status
+    - mode
+    - currentTemp
+    - setTemp
+    - locked
+    screen:
+    - cards
+    - 제어 패널
+    distinct: currentTemp와 setTemp는 서로 다른 값으로 표시
+  check: code
+  note: 화면과 내부에서 같은 방식으로 표현되는 값은 일치해야 함(단위·--- 표시 규칙 반영)
+- id: R-STATE-001-2
+  source: REQ-STATE-001
+  template: semantic
+  params:
+    question: fanSpeed처럼 화면 라벨과 내부 코드가 다른 필드에서, 화면 라벨이 내부 코드와 같은 동작 의미를 나타내는가
+  check: ai
+  note: 라벨이 정해진 MED·HIGH는 R-FAN-001-2에서 코드로 판정하고, 정해지지 않은 라벨은 의미만 판단
+- id: R-NOTIFY-001-1
+  source: REQ-NOTIFY-001, 7절 정상 동작
+  template: screen_equals_internal
+  params:
+    field: toast
+    when: 적용(성공·부분 성공)·차단·상태 전환(오류 발생·해제, 게이트웨이 끊김·복구) 직후
+    expected: toast가 있음
+  check: code
+  note: 주요 결과 뒤에 안내가 나왔는지(있는지 없는지)만 코드로 확인
+- id: R-NOTIFY-001-2
+  source: REQ-NOTIFY-001, 7절 예외 처리·제약사항, 8절 품질 요구사항
+  template: semantic
+  params:
+    question: 안내 문구가 실제 처리 결과(성공·부분 성공·차단·상태 전환)와 모순되지 않는가
+  check: ai
+  note: 변경 요청이 정확한 문구를 요구하지 않는 한 글자 일치가 아니라 의미로 판단
+- id: R-NOTIFY-001-3
+  source: REQ-NOTIFY-001, 7절 상태 정합성
+  template: blocked_unchanged
+  params:
+    condition: toast가 차단 안내
+    allowed: []
+    notice_required: true
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    - errorCode
+  check: code
+  note: 차단 안내가 나왔으면 차단 대상의 상태는 실행 전과 같아야 함. 안내가 차단인지는 R-NOTIFY-001-2의 AI 판단 결과를 씀
+- id: R-PERSIST-001-1
+  source: REQ-PERSIST-001
+  template: persist_after_refresh
+  params:
+    fields:
+    - status
+    - mode
+    - setTemp
+    - currentTemp
+    - fanSpeed
+    - locked
+    - errorCode
+    - gateway_online
+    - selected
+    - 복수 선택 여부
+  check: code
+  note: 장비, 게이트웨이, 선택 목록, 복수 선택 상태가 새로고침 전과 같아야 함. '복수 선택 여부'는 엔진 값 목록에 없어 화면 상태로 확인. unit·role이 대상인지는 질문으로 남김
+- id: R-EXCL-001
+  source: 1절 제외 범위, 6절 제약사항
+  template: exclusion
+  params:
+    area: QA Drawer 버튼
+  check: none
+  note: 상태를 만드는 테스트 도구일 뿐 제품 기능이 아님
+- id: R-EXCL-002
+  source: 1절 제외 범위
+  template: exclusion
+  params:
+    area: H/W Register 화면
+  check: none
+- id: R-EXCL-003
+  source: 1절 제외 범위
+  template: exclusion
+  params:
+    area: window.__vccs와 DOM Selector 사용법
+  check: none
+- id: R-EXCL-004
+  source: 1절 제외 범위, 8절 제약사항
+  template: exclusion
+  params:
+    area: Agent 1~4 Workflow Demo와 숨김 공기청정 데모 기능
+  check: none
+  note: 데모 기능을 정상 제품 기능으로 보지 않음
+- id: R-EXCL-005
+  source: 1절 제외 범위
+  template: exclusion
+  params:
+    area: 개별 장비의 벽면 리모컨·현장 조작 경로
+  check: none
+- id: R-EXCL-006
+  source: 1절 제외 범위
+  template: exclusion
+  params:
+    area: 동작이 연결되지 않은 장치 필터
+  check: none
+- id: R-EXCL-007
+  source: 1절 제외 범위
+  template: exclusion
+  params:
+    area: 동작이 연결되지 않은 장치정보 탭
+  check: none
+- id: R-EXCL-008
+  source: 1절 제외 범위
+  template: exclusion
+  params:
+    area: 동작이 연결되지 않은 도움말 버튼
+  check: none
+- id: R-EXCL-009
+  source: 4절 제약사항
+  template: exclusion
+  params:
+    area: 역할 전환 버튼 없음
+  check: none
+  note: 역할 전환 UI가 없는 것은 결함이 아님. VIEWER는 준비 상태로만 검증
+- id: R-EXCL-010
+  source: 6절 제약사항
+  template: exclusion
+  params:
+    area: CH05·CH21 오류 코드의 실제 의미
+  check: none
+  note: 시뮬레이션 코드이며 실제 장비 알람 정의가 아님
+- id: R-EXCL-011
+  source: 1절 제외 범위, 4절·8절 제약사항
+  template: exclusion
+  params:
+    area: 실제 장비·프로토콜·운영 게이트웨이 통신, 서버 영속 저장, 다중 사용자 동시성, 성능 수치
+  check: none
+- id: R-EXCL-012
+  source: 7절 제약사항
+  template: exclusion
+  params:
+    area: 저장 방식과 저장 키, QA 이벤트 로그, 내부 Register 조회
+  check: none
+  note: 구현 상세이거나 QA 하네스에서 정의하는 것
+- id: R-GEN-001
+  source: 사용자 승인 필요(SRS 밖)
+  template: general
+  params:
+    rule: 한글 화면에 영어 문구가 그대로 나오지 않아야 함(장비명 IDU-xx, 내부 코드값 표기 등 허용 목록은 승인 시 정함)
+  check: code
+  note: 제안만 함. MODE·status 코드를 화면에 그대로 쓰는 것을 허용할지 함께 승인 필요
+- id: R-GEN-002
+  source: 사용자 승인 필요(SRS 밖)
+  template: general
+  params:
+    rule: 화면 문구와 안내에 오탈자가 없어야 함
+  check: ai
+  note: 제안만 함
+- id: R-GEN-003
+  source: 사용자 승인 필요(SRS 밖)
+  template: general
+  params:
+    rule: 화면 어디에도 깨진 글자 '�'가 나오지 않아야 함
+  check: code
+  note: 제안만 함

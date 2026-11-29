@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "단계 기록",
+  "type": "object",
+  "required": [
+    "id",
+    "action",
+    "kind",
+    "ok",
+    "state"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "action": {
+      "type": "object"
+    },
+    "kind": {
+      "enum": [
+        "user",
+        "setup"
+      ]
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "t": {
+      "type": "number"
+    },
+    "state": {
+      "type": "object",
+      "required": [
+        "internal",
+        "screen"
+      ]
+    },
+    "toasts": {
+      "type": "array"
+    },
+    "page_errors": {
+      "type": "array"
+    }
+  }
+}

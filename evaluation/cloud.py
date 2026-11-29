@@ -1,0 +1,174 @@
+"""클라우드(GitHub Actions) 본 평가 잇기(2026-11-29, `프로젝트3/클라우드_준비/계획.md`, 분석 계획 v2).
+
+컴퓨터를 켜 두지 않아도 되도록, 일(실행) 하나하나를 GitHub의 따로 도는 기계에서 돌리고 채점 단계가 모읍니다.
+
+- `matrix <quick|merged>`   : 실행 목록을 만들어 GitHub 출력 두 줄(matrix=…, ai_matrix=…)로 찍음. 계획 파일 evaluation/plans/클라우드.json도 씀.
+                              quick = 빠른 확인(고친 판 v2에 '탐색 중 AI 미호출' 1번), merged = 본 평가(사본 n장, 4n + 6번)
+- `check <실행 폴더>`         : 일 하나가 끝난 뒤 실패 규칙(분석 계획 v2 4절)으로 보고, 실패면 종료 코드 1(GitHub의 '실패한 일 다시 돌리기'가 그 일만 다시 돌림)
+- `collect <내려받은 폴더> <quick|merged>` : 일마다 내려받은 기록(run-<일>)을 runs/<일>로 옮기고 계획 파일에 '끝남'·'실패'를 적음.
+                              공개 저장소의 사본 판 경로(boards/…)는 채점용 봉인 경로(p3-sealed/targets/…)로 바꿈
+- `publish <GitHub 실행 번호>` : 결과표·결과 보고서·지문만 results 가지의 <날짜>_<번호>/ 폴더에 커밋하고 올림
+                              (시트 2는 정답 내용을 보여 주므로 올리지 않고, 결과를 내려받아 이 컴퓨터에서 만듦)
+
+같은 계획을 matrix와 collect가 따로 만들어도 같은 일 목록이 나오도록, 일 목록은 저장소 내용(boards/사본_목록.json)으로만 정합니다.
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from evaluation import run_eval  # noqa: E402
+
+BOARDS = "boards"  # 공개 저장소 안의 사본 판 폴더(D-62 ⑤: 판 파일만, 정답은 비공개 저장소)
+PLAN = ROOT / "evaluation" / "plans" / "클라우드.json"
+RESULT_FILES = ["evaluation/results/클라우드.md", "docs/결과_보고서.md", "docs/결과_보고서.json", "evaluation/plans/클라우드.json",
+                "evaluation/results/지문_클라우드.json"]
+
+
+def jobs_for(kind: str) -> list[dict]:
+    if kind == "quick":
+        return [{"job": "K-clean-1", "group": "clean", "arm": "code_only", "target": "clean", "budget": 7000, "seed": 1,
+                 "run_id": None, "status": "대기"}]
+    if kind == "merged":
+        return run_eval.merged_plan(targets=BOARDS)
+    raise SystemExit(f"실행 종류는 quick 또는 merged: {kind}")
+
+
+def _compact(x) -> str:
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+
+
+def cmd_matrix(kind: str) -> int:
+    jobs = jobs_for(kind)
+    PLAN.parent.mkdir(parents=True, exist_ok=True)
+    PLAN.write_text(json.dumps({"made": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": f"cloud-{kind}",
+                                "ai_cap_usd": None, "jobs": jobs}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    row = lambda j: {"job": j["job"], "target": j["target"], "seed": j["seed"], "budget": j["budget"]}
+    print("matrix=" + _compact({"include": [row(j) for j in jobs if j["arm"] == "code_only"]}))
+    print("ai_matrix=" + _compact({"include": [row(j) for j in jobs if j["arm"] == "ai_team"]}))
+    print("kind=" + kind)
+    return 0
+
+
+def judge(run_dir: Path) -> tuple[str, str | None, dict | None]:
+    """(상태, 실패 이유, 원장). 상태는 '끝남' 또는 '실패'."""
+    ledger = run_dir / "ledger.json"
+    rc_f = run_dir / "exit_code"
+    rc = int(rc_f.read_text(encoding="utf-8").strip() or -1) if rc_f.exists() else None
+    if not ledger.exists():
+        why = ("시간 상한 넘음(원장 없음)" if rc == 124 else
+               "원장 없음" + (f"(종료 코드 {rc})" if rc is not None else "(일이 중단되어 기록이 안 끝남)"))
+        return "실패", why, None
+    led = json.loads(ledger.read_text(encoding="utf-8"))
+    if rc not in (0, None):
+        return "실패", ("시간 상한 넘음" if rc == 124 else f"종료 코드 {rc}"), led
+    why = run_eval.failure_reason(led)
+    return ("실패", why, led) if why else ("끝남", None, led)
+
+
+def cmd_check(run_dir: str) -> int:
+    status, why, _ = judge(Path(run_dir))
+    print(f"{Path(run_dir).name}: {status}" + (f" — {why}" if why else ""))
+    return 0 if status == "끝남" else 1
+
+
+def cmd_collect(dl: str, kind: str) -> int:
+    dl_dir = Path(dl)
+    jobs = jobs_for(kind)
+    runs = ROOT / "runs"
+    runs.mkdir(exist_ok=True)
+    for j in jobs:
+        src, dst = dl_dir / f"run-{j['job']}", runs / j["job"]
+        if src.exists() and not dst.exists():
+            shutil.move(str(src), str(dst))
+        gz = dst / "steps.jsonl.gz"
+        if gz.exists() and not (dst / "steps.jsonl").exists():
+            with gzip.open(gz, "rb") as fi, open(dst / "steps.jsonl", "wb") as fo:
+                shutil.copyfileobj(fi, fo)
+        if j["target"].startswith(BOARDS + "/"):
+            j["target"] = "p3-sealed/targets/" + j["target"][len(BOARDS) + 1:]  # 채점은 봉인 폴더의 정답을 봄
+        if not dst.exists():
+            j.update(status="실패", fail_reason="기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)")
+            continue
+        status, why, led = judge(dst)
+        j.update(status=status, run_id=j["job"])
+        if why:
+            j["fail_reason"] = why
+        if led:
+            j["summary"] = {"actions": led["counts"]["actions"], "confirmed": led["counts"]["confirmed"],
+                            "exec_errors": led["counts"].get("exec_errors"),
+                            "cost_usd": round(sum(c.get("total_cost_usd") or 0 for c in led["calls"]), 3)}
+    PLAN.write_text(json.dumps({"made": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": f"cloud-{kind}",
+                                "ai_cap_usd": None, "jobs": jobs}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    done = sum(1 for j in jobs if j["status"] == "끝남")
+    print(f"모음: 일 {len(jobs)}개 중 끝남 {done}, 실패 {len(jobs) - done} → {PLAN.relative_to(ROOT).as_posix()}")
+    for j in jobs:
+        if j["status"] != "끝남":
+            print(f"  실패 {j['job']}: {j.get('fail_reason')}")
+    return 0
+
+
+def _git(*args, cwd: Path) -> str:
+    r = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, encoding="utf-8")
+    if r.returncode != 0:
+        raise SystemExit(f"git {' '.join(args)} 실패: {r.stderr.strip()[-300:]}")
+    return r.stdout
+
+
+def cmd_publish(gh_run: str) -> int:
+    """results 가지에 결과 문서만 올림. GitHub Actions의 채점 단계(쓰기 권한은 이 단계에만)에서 씀."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    # 같은 저장소의 작업 트리(worktree)로 씀: 내려받기 단계가 남긴 인증 설정을 그대로 써서 올릴 수 있음
+    work = ROOT.parent / "_results_branch"
+    if work.exists():
+        shutil.rmtree(work)
+    has = subprocess.run(["git", "ls-remote", "--exit-code", "--heads", "origin", "results"], cwd=str(ROOT),
+                         capture_output=True).returncode == 0
+    if has:
+        _git("fetch", "--depth", "1", "origin", "results:refs/remotes/origin/results", cwd=ROOT)
+        _git("worktree", "add", "-B", "results", str(work), "origin/results", cwd=ROOT)
+    else:
+        _git("worktree", "add", "--detach", str(work), cwd=ROOT)
+        _git("checkout", "--orphan", "results", cwd=work)
+        _git("rm", "-rf", "--quiet", ".", cwd=work)
+    dest = work / f"{stamp}_{gh_run}"
+    dest.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for rel in RESULT_FILES:
+        p = ROOT / rel
+        if p.exists():
+            shutil.copy2(p, dest / p.name)
+            n += 1
+    _git("add", "-A", cwd=work)
+    _git("-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+         "commit", "-m", f"본 평가 결과 문서({stamp}, 실행 {gh_run})", cwd=work)
+    _git("push", "origin", "results", cwd=work)
+    print(f"results 가지에 문서 {n}개 올림 → {dest.name}/")
+    return 0
+
+
+def main(argv=None) -> int:
+    args = list(argv if argv is not None else sys.argv[1:])
+    if not args:
+        raise SystemExit(__doc__)
+    cmd, rest = args[0], args[1:]
+    if cmd == "matrix" and len(rest) == 1:
+        return cmd_matrix(rest[0])
+    if cmd == "check" and len(rest) == 1:
+        return cmd_check(rest[0])
+    if cmd == "collect" and len(rest) == 2:
+        return cmd_collect(*rest)
+    if cmd == "publish" and len(rest) == 1:
+        return cmd_publish(rest[0])
+    raise SystemExit(__doc__)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

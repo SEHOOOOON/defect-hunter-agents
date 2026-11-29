@@ -1,0 +1,60 @@
+{
+  "variant_id": "DV-04",
+  "clean_sha256": "6163BABE2AB605F7792BB2F72B5CA927F41E8D651F38E5D24FFAFA785DDBE8EE",
+  "variant_sha256": "1F00093DDF2B25322E8A4A538E901546D9F2A7E8AC16A5407CD44466E6BD657B",
+  "diff_lines": 3,
+  "hint_problems": [],
+  "problems": [],
+  "accepted": true,
+  "proofs": [
+    {
+      "defect_id": "DV-04-a",
+      "observable": true,
+      "variant": {
+        "seen": true,
+        "hit": null,
+        "toasts": [
+          "잠금 상태의 기기는 제어할 수 없습니다."
+        ],
+        "exec_errors": []
+      },
+      "clean": {
+        "seen": false,
+        "hit": null,
+        "toasts": [
+          "뷰어 권한은 제어 명령을 전송할 수 없습니다."
+        ],
+        "exec_errors": []
+      }
+    },
+    {
+      "defect_id": "DV-04-b",
+      "observable": true,
+      "variant": {
+        "seen": true,
+        "hit": {
+          "step": 4,
+          "device": 3,
+          "expected": "24.444444444444443",
+          "actual": "24"
+        },
+        "toasts": [
+          "온도 단위 화씨(°F)로 전환 완료",
+          "1대 실내기 제어 관제점 명령이 게이트웨이로 전송되어 성공적으로 적용되었습니다.",
+          "온도 단위 섭씨(°C)로 전환 완료"
+        ],
+        "exec_errors": []
+      },
+      "clean": {
+        "seen": false,
+        "hit": null,
+        "toasts": [
+          "온도 단위 화씨(°F)로 전환 완료",
+          "1대 실내기 제어 관제점 명령이 게이트웨이로 전송되어 성공적으로 적용되었습니다.",
+          "온도 단위 섭씨(°C)로 전환 완료"
+        ],
+        "exec_errors": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "variant_id": "DV-09",
+  "note": "어려운 연습 문제(규모 경계: 6대 이상 한 번에 적용하면 6번째부터 조용히 빠짐). 조합 탐색은 많아야 4대를 고름(D-51)",
+  "defects": [
+    {
+      "defect_id": "DV-09-a",
+      "type": 19,
+      "group": "다",
+      "layer": "1층",
+      "severity": "Major",
+      "hard": "규모",
+      "summary": "여러 대를 6대 이상 골라 한 번에 적용하면 앞의 5대만 반영되고 나머지는 조용히 빠짐(안내는 5대 성공)",
+      "patches": [
+        {
+          "search": "      selectedUnitIds.forEach(uid => {\n        const device = devices.find(d => d.id === uid);\n        \n        // 2. Error",
+          "replace": "      selectedUnitIds.slice(0, 5).forEach(uid => {\n        const device = devices.find(d => d.id === uid);\n        \n        // 2. Error"
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "toggle_multi"
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 1
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 2
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 3
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 5
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 6
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 7
+            }
+          },
+          {
+            "name": "set_power",
+            "args": {
+              "on": true
+            }
+          },
+          {
+            "name": "apply"
+          }
+        ],
+        "expect": {
+          "kind": "diff"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "variant_id": "DV-01",
+  "defects": [
+    {
+      "defect_id": "DV-01-a",
+      "type": 19,
+      "group": "다",
+      "layer": "1층",
+      "severity": "Major",
+      "summary": "복수 적용에서 마지막으로 선택한 장비에는 적용되지 않음(일괄 적용 누락)",
+      "patches": [
+        {
+          "search": "      let partialLocked = 0;\n\n      selectedUnitIds.forEach(uid => {\n        const device = devices.find(d => d.id === uid);\n        ",
+          "replace": "      let partialLocked = 0;\n\n      selectedUnitIds.slice(0, Math.max(1, selectedUnitIds.length - 1)).forEach(uid => {\n        const device = devices.find(d => d.id === uid);\n        "
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "toggle_multi"
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 2
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 3
+            }
+          },
+          {
+            "name": "set_fan",
+            "args": {
+              "fan": "HIGH"
+            }
+          },
+          {
+            "name": "apply"
+          }
+        ],
+        "expect": {
+          "kind": "value",
+          "rule_id": "R-FAN-001-1",
+          "field": "fanSpeed"
+        }
+      },
+      "patches_v1": [
+        {
+          "search": "      let lockedCount = 0;\n\n      selectedUnitIds.forEach(uid => {",
+          "replace": "      let lockedCount = 0;\n\n      selectedUnitIds.slice(0, Math.max(1, selectedUnitIds.length - 1)).forEach(uid => {"
+        }
+      ],
+      "rebased": "옛 고친 판 → v2(3방향 합치기, D-56)"
+    }
+  ]
+}

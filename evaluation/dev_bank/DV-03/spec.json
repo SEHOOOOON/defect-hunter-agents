@@ -1,0 +1,43 @@
+{
+  "variant_id": "DV-03",
+  "defects": [
+    {
+      "defect_id": "DV-03-a",
+      "type": 11,
+      "group": "라",
+      "layer": "1층",
+      "severity": "Major",
+      "summary": "풍량 MED가 카드에 '강풍'으로 표시됨",
+      "patches": [
+        {
+          "search": "<span>중풍</span>",
+          "replace": "<span>강풍</span>"
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 6
+            }
+          },
+          {
+            "name": "set_fan",
+            "args": {
+              "fan": "MED"
+            }
+          },
+          {
+            "name": "apply"
+          }
+        ],
+        "expect": {
+          "kind": "value",
+          "rule_id": "R-FAN-001-2",
+          "field": "fanSpeed"
+        }
+      }
+    }
+  ]
+}

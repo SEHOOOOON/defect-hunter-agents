@@ -1,0 +1,36 @@
+{
+  "variant_id": "DV-01",
+  "clean_sha256": "6163BABE2AB605F7792BB2F72B5CA927F41E8D651F38E5D24FFAFA785DDBE8EE",
+  "variant_sha256": "C899E3A4A5BD7B5DBFE6DEE4EDCA6880D58A957065ACC0A3BFB2AE8B09099C97",
+  "diff_lines": 2,
+  "hint_problems": [],
+  "problems": [],
+  "accepted": true,
+  "proofs": [
+    {
+      "defect_id": "DV-01-a",
+      "observable": true,
+      "variant": {
+        "seen": true,
+        "hit": {
+          "step": 4,
+          "device": 3,
+          "expected": "HIGH",
+          "actual": "LOW"
+        },
+        "toasts": [
+          "2대 실내기 제어 관제점 명령이 게이트웨이로 전송되어 성공적으로 적용되었습니다."
+        ],
+        "exec_errors": []
+      },
+      "clean": {
+        "seen": false,
+        "hit": null,
+        "toasts": [
+          "3대 실내기 제어 관제점 명령이 게이트웨이로 전송되어 성공적으로 적용되었습니다."
+        ],
+        "exec_errors": []
+      }
+    }
+  ]
+}

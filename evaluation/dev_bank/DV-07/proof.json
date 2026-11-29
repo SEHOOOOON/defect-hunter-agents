@@ -1,0 +1,21 @@
+{
+  "variant_id": "DV-07",
+  "clean_sha256": "6163BABE2AB605F7792BB2F72B5CA927F41E8D651F38E5D24FFAFA785DDBE8EE",
+  "variant_sha256": "6CA9E79FA01B915844B618CE5AB4A36F5C6759DA21E5E85421474729DD2EF6C7",
+  "diff_lines": 2,
+  "hint_problems": [],
+  "problems": [],
+  "accepted": true,
+  "proofs": [
+    {
+      "defect_id": "DV-07-a",
+      "observable": true,
+      "variant": {
+        "seen": true
+      },
+      "clean": {
+        "seen": false
+      }
+    }
+  ]
+}

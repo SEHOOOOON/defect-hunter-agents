@@ -1,0 +1,302 @@
+made: '2026-11-28T22:07:33'
+note: AI(기준 정리관)가 SRS·동작 목록에서 뽑은 시험 축(D-54). 어디를 시험할지만 정함(기준 아님). 사람은 시트 1에서 봄
+calls:
+- role: 기준 정리관(시험 축)
+  prompt_version: 709343c30690
+  model: claude-opus-5-5
+  attempt: 1
+  seconds: 89.9
+  input_tokens: 2
+  output_tokens: 8799
+  cache_creation_tokens: 13971
+  cache_read_tokens: 0
+  total_cost_usd: 0.287756
+  num_turns: 2
+  result: 성공
+  stderr: ''
+  models_used:
+  - claude-opus-5-5
+factors:
+- factor_id: F01
+  name: 미리 만들어 둔 장비 상태(범위 끝·송풍·제습 섞기)
+  phase: 준비
+  why: 함께 고른 장비 중 일부가 온도 범위 끝(30°C·16°C)에 있거나 온도 입력이 막히는 송풍·제습이면, 같은 +1/−1 요청이라도 장비마다
+    결과가 달라져야 한다. REQ-TEMP-001(16~30°C 범위 밖 차단), REQ-MODE-002(FAN·DRY 온도 비활성), REQ-BATCH-001·002(장비별
+    독립 판단)와 관련 있다. 2번은 온도 끝, 3·5번은 송풍·제습 자리로 정해 두고, 선택 축에서 이 장비들이 기준 장비(마지막에 고른 장비)가
+    되거나 안 되게 한다.
+  levels:
+  - level_id: F01-1
+    name: 모두 처음 그대로(24°C 냉방)
+    steps: []
+  - level_id: F01-2
+    name: 2번 장비만 위쪽 끝 30°C
+    steps:
+    - name: select_card
+      args:
+        dev_id: 2
+    - name: temp_up
+    - name: temp_up
+    - name: temp_up
+    - name: temp_up
+    - name: temp_up
+    - name: temp_up
+    - name: apply
+  - level_id: F01-3
+    name: 2번 장비만 아래쪽 끝 16°C
+    steps:
+    - name: select_card
+      args:
+        dev_id: 2
+    - name: temp_down
+    - name: temp_down
+    - name: temp_down
+    - name: temp_down
+    - name: temp_down
+    - name: temp_down
+    - name: temp_down
+    - name: temp_down
+    - name: apply
+  - level_id: F01-4
+    name: 3번은 송풍, 5번은 제습
+    steps:
+    - name: select_card
+      args:
+        dev_id: 3
+    - name: set_mode
+      args:
+        mode: FAN
+    - name: apply
+    - name: select_card
+      args:
+        dev_id: 5
+    - name: set_mode
+      args:
+        mode: DRY
+    - name: apply
+- factor_id: F02
+  name: 막힌 장비가 놓인 자리
+  phase: 준비
+  why: 막힌 장비(오류·잠금)가 패널 기준 장비인지, 여러 대 중 하나일 뿐인지에 따라 패널 표시와 적용 결과·안내가 달라질 수 있다. 지금
+    쓰는 막힘 축은 막힘 종류만 겹치고 막힌 장비의 위치는 바꾸지 않는다. REQ-ERROR-001, REQ-LOCK-001, REQ-CONTROL-001(적용
+    뒤 기준 장비의 실제 상태 다시 표시), 8장 품질 요구(일부만 처리된 복수 명령을 전체 성공으로 표시하지 않음)와 관련 있다.
+  levels:
+  - level_id: F02-1
+    name: 막힌 장비 없음
+    steps: []
+  - level_id: F02-2
+    name: 4번 장비 오류(CH05)
+    steps:
+    - name: setup_error
+      args:
+        dev_id: 4
+        code: CH05
+  - level_id: F02-3
+    name: 2번 장비 잠금
+    steps:
+    - name: select_card
+      args:
+        dev_id: 2
+    - name: set_lock
+      args:
+        'on': true
+    - name: apply
+- factor_id: F03
+  name: 표시 단위
+  phase: 준비
+  why: 화씨 화면은 61~86°F로 표시하고 내부는 섭씨로 둔다. 범위 끝 장비나 ±1 요청이 화씨일 때 반올림이나 범위 검사가 섭씨와 다르게
+    될 수 있다. 지금 축은 화씨를 막힘 조건으로만 다루고, 범위 끝 장비와 겹치지는 않는다. REQ-TEMP-001, REQ-TEMP-002와
+    관련 있다.
+  levels:
+  - level_id: F03-1
+    name: 섭씨 그대로
+    steps: []
+  - level_id: F03-2
+    name: 화씨로 바꿔 둠
+    steps:
+    - name: switch_unit
+      args:
+        unit: F
+- factor_id: F04
+  name: 고른 대수와 마지막에 고른 장비
+  phase: 선택
+  why: 패널은 마지막에 고른 장비를 기준으로 대기값을 보여 준다. 기준 장비가 범위 끝·송풍·막힌 장비인지 평범한 장비인지, 고른 대수가 1·2·많이인지,
+    고른 뒤 하나를 뺐는지에 따라 패널 표시와 적용 대상이 달라질 수 있다. 복수 선택을 켜기 전에 고른 장비가 목록에 남는지도 함께 본다. REQ-SELECT-001,
+    REQ-CONTROL-001, REQ-BATCH-001·002와 관련 있다. F04-5는 3번이 기준 장비가 될 수 있어서 F01-4와 겹치면
+    온도 버튼이 막힐 수 있다(실행 오류로만 기록).
+  levels:
+  - level_id: F04-1
+    name: '단일 선택: 2번만'
+    steps:
+    - name: select_card
+      args:
+        dev_id: 2
+  - level_id: F04-2
+    name: '2대: 4번 다음 2번(마지막이 끝 장비)'
+    steps:
+    - name: select_card
+      args:
+        dev_id: 4
+    - name: toggle_multi
+    - name: select_card
+      args:
+        dev_id: 2
+  - level_id: F04-3
+    name: '3대: 2·3번 다음 4번(마지막이 평범한 장비)'
+    steps:
+    - name: select_card
+      args:
+        dev_id: 2
+    - name: toggle_multi
+    - name: select_card
+      args:
+        dev_id: 3
+    - name: select_card
+      args:
+        dev_id: 4
+  - level_id: F04-4
+    name: 많이(10대), 마지막이 2번
+    steps:
+    - name: select_card
+      args:
+        dev_id: 4
+    - name: toggle_multi
+    - name: select_card
+      args:
+        dev_id: 1
+    - name: select_card
+      args:
+        dev_id: 5
+    - name: select_card
+      args:
+        dev_id: 6
+    - name: select_card
+      args:
+        dev_id: 7
+    - name: select_card
+      args:
+        dev_id: 8
+    - name: select_card
+      args:
+        dev_id: 9
+    - name: select_card
+      args:
+        dev_id: 3
+    - name: select_card
+      args:
+        dev_id: 2
+  - level_id: F04-5
+    name: 4·2·3번 고른 뒤 2번 빼기
+    steps:
+    - name: select_card
+      args:
+        dev_id: 4
+    - name: toggle_multi
+    - name: select_card
+      args:
+        dev_id: 2
+    - name: select_card
+      args:
+        dev_id: 3
+    - name: select_card
+      args:
+        dev_id: 2
+- factor_id: F05
+  name: 요청한 값의 종류와 크기
+  phase: 요청
+  why: 범위 끝 장비가 섞여 있을 때 +1·−1을 하면 일부 장비만 범위를 넘는다. 대기값만 왔다 갔다 하는 경우와, 모드를 바꾸면서 온도를
+    함께 바꾸는 경우(송풍·제습 장비를 온도 모드로 돌리기, 온도 모드 장비를 송풍으로 돌리기)도 본다. REQ-TEMP-001, REQ-MODE-001·002,
+    REQ-CONTROL-001(대기값과 실제 상태 구분), REQ-FAN-001과 관련 있다.
+  levels:
+  - level_id: F05-1
+    name: 온도 +1
+    steps:
+    - name: temp_up
+  - level_id: F05-2
+    name: 온도 −1
+    steps:
+    - name: temp_down
+  - level_id: F05-3
+    name: 온도 +1 뒤 −1(결국 그대로)
+    steps:
+    - name: temp_up
+    - name: temp_down
+  - level_id: F05-4
+    name: 냉방으로 바꾸고 온도 +1
+    steps:
+    - name: set_mode
+      args:
+        mode: COOL
+    - name: temp_up
+  - level_id: F05-5
+    name: 송풍으로 바꾸고 강풍
+    steps:
+    - name: set_mode
+      args:
+        mode: FAN
+    - name: set_fan
+      args:
+        fan: HIGH
+- factor_id: F06
+  name: 적용 직전에 끼우는 동작
+  phase: 끼우기
+  why: 대기값을 정한 뒤 적용하기 전에 새로고침하거나, 단위를 바꿨다 되돌리거나, 게이트웨이가 끊겼다 이어지면 대기값·선택 목록·장비 상태가
+    바뀌거나 남을 수 있다. REQ-PERSIST-001(선택 목록·복수 선택 복원), REQ-TEMP-002, REQ-GATEWAY-002(복구
+    때 STOP·ERROR로 다시 맞춤), REQ-CONTROL-001과 관련 있다.
+  levels:
+  - level_id: F06-1
+    name: 끼우지 않음
+    steps: []
+  - level_id: F06-2
+    name: 새로고침
+    steps:
+    - name: refresh
+  - level_id: F06-3
+    name: 화씨로 갔다 섭씨로 돌아오기
+    steps:
+    - name: switch_unit
+      args:
+        unit: F
+    - name: switch_unit
+      args:
+        unit: C
+  - level_id: F06-4
+    name: 게이트웨이 끊었다 다시 잇기
+    steps:
+    - name: setup_gateway
+      args:
+        online: false
+    - name: setup_gateway
+      args:
+        online: true
+- factor_id: F07
+  name: 적용한 다음 동작
+  phase: 적용 뒤
+  why: 적용 결과가 새로고침 뒤에도 그대로인지, 같은 적용을 한 번 더 하면 범위 끝에 걸린 장비나 막힌 장비가 다르게 처리되는지(두 번째에
+    넘치거나, 안내가 바뀌는지) 본다. REQ-PERSIST-001, REQ-TEMP-001, REQ-NOTIFY-001, REQ-STATE-001과
+    관련 있다.
+  levels:
+  - level_id: F07-1
+    name: 아무것도 안 함
+    steps: []
+  - level_id: F07-2
+    name: 새로고침
+    steps:
+    - name: refresh
+  - level_id: F07-3
+    name: 같은 적용 한 번 더
+    steps:
+    - name: apply
+constraints:
+- a: F03-2
+  b: F06-3
+  why: 화씨로 바꿔 둔 상태에서 '화씨로 갔다 섭씨로 돌아오기'를 하면 섭씨로 끝나서 미리 정한 화씨 환경이 적용 직전에 사라진다. 두 값이
+    서로 뜻을 지운다.
+- a: F01-1
+  b: F05-3
+  why: 모든 장비가 24°C 가운데이면 +1 뒤 −1은 아무 변화도 없는 요청이라 '변경 없음' 적용과 같다. 이것은 지금 쓰는 축에서 이미
+    본다. 범위 끝 장비가 있을 때만 의미가 있다.
+- a: F04-1
+  b: F02-2
+  why: 단일 선택으로 2번만 고르면 4번 오류 장비가 대상에 들지 않아 막힌 장비의 위치를 볼 수 없다. 단일 선택에서의 오류 차단은 지금 쓰는
+    막힘 축에서 이미 본다.
+dropped_by_code: []

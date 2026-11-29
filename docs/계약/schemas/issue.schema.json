@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "이슈",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "setup_steps",
+    "user_steps",
+    "failed_step",
+    "expected",
+    "actual",
+    "evidence",
+    "env",
+    "severity_suggested",
+    "signature",
+    "repro_script",
+    "status"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "setup_steps": {
+      "type": "array"
+    },
+    "user_steps": {
+      "type": "array"
+    },
+    "failed_step": {
+      "type": "string"
+    },
+    "expected": {
+      "type": "string"
+    },
+    "actual": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "array"
+    },
+    "env": {
+      "type": "object"
+    },
+    "severity_suggested": {
+      "enum": [
+        "Critical",
+        "Major",
+        "Comment"
+      ]
+    },
+    "suspected_cause": {
+      "type": "object"
+    },
+    "fix_suggestion": {
+      "type": "string"
+    },
+    "signature": {
+      "type": "string"
+    },
+    "occurrences": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "repro_script": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ]
+    },
+    "status": {
+      "enum": [
+        "candidate",
+        "confirmed",
+        "rejected"
+      ]
+    }
+  }
+}

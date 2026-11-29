@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "의미 판정관 출력 — 기준 밖 검토(D-41)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "items"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "maxItems": 25,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item_id",
+          "refs",
+          "verdict",
+          "heuristic",
+          "expectation",
+          "reason",
+          "evidence_ids"
+        ],
+        "properties": {
+          "item_id": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "verdict": {
+            "enum": [
+              "suspicious",
+              "explained",
+              "rule_question"
+            ]
+          },
+          "heuristic": {
+            "enum": [
+              "제품 자신과의 일관성",
+              "이전 동작과의 일관성",
+              "요구사항 주장과의 일관성",
+              "사용자 기대",
+              "비슷한 제품",
+              "목적",
+              "설명 가능성",
+              "익숙한 문제 유형"
+            ]
+          },
+          "expectation": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "evidence_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "known_id": {
+            "type": "string",
+            "description": "이미 정한 알려진 결함과 같은 것이면 그 ID(K-…)"
+          },
+          "question_key": {
+            "type": "string",
+            "description": "같은 질문이면 같은 짧은 문장(사람에게 한 번만 묻기 위해, D-54)"
+          }
+        }
+      }
+    }
+  }
+}

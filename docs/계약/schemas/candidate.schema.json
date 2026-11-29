@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "결함 후보",
+  "type": "object",
+  "required": [
+    "id",
+    "rule_id",
+    "kind",
+    "evidence",
+    "signature"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "rule_id": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "value",
+        "semantic"
+      ]
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "signature": {
+      "type": "string"
+    },
+    "repro": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "integer"
+        },
+        "reproduced": {
+          "type": "integer"
+        },
+        "script": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

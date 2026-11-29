@@ -1,0 +1,21 @@
+{
+  "variant_id": "DV-05",
+  "clean_sha256": "6163BABE2AB605F7792BB2F72B5CA927F41E8D651F38E5D24FFAFA785DDBE8EE",
+  "variant_sha256": "053DFBAE128250773F183952B939D5A056B83D6B940C5310FEFC0A1064F16842",
+  "diff_lines": 2,
+  "hint_problems": [],
+  "problems": [],
+  "accepted": true,
+  "proofs": [
+    {
+      "defect_id": "DV-05-a",
+      "observable": true,
+      "variant": {
+        "seen": true
+      },
+      "clean": {
+        "seen": false
+      }
+    }
+  ]
+}

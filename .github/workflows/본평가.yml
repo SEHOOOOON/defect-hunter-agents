@@ -1,0 +1,155 @@
+# 본 평가·빠른 확인(2026-11-29 낮, 분석 계획 v2·클라우드 계획 9~12절 반영). 공개 탐색 저장소의 .github/workflows/본평가.yml로 넣음.
+# 컴퓨터가 꺼져도 GitHub 클라우드에서 탐색 → 채점 → 결과표·결과 보고서까지 돎. 시트 2는 정답 내용을 보여 주므로 결과를 내려받아 이 컴퓨터에서 만듦.
+# 밤 예약(schedule)은 첫 본 평가가 끝날 때까지 뺌(통합 작업 목록 1-4: 예약은 늦어지거나 60일 활동 없으면 꺼질 수 있음).
+# 외부 액션은 전체 커밋 지문으로 고정(태그는 옮겨질 수 있음). 버전은 뒤 주석.
+name: 본평가
+
+on:
+  workflow_dispatch:          # 버튼(GitHub 웹·휴대폰 앱). 쓰기 권한이 있는 사람만 누를 수 있음
+    inputs:
+      plan:
+        description: "실행 종류: quick = 빠른 확인('탐색 중 AI 미호출' 1번, 고친 판 v2), merged = 본 평가(사본 n장, 4n + 6번, 분석 계획 v2)"
+        type: choice
+        options: [quick, merged]
+        default: quick
+        required: true
+
+permissions:
+  contents: read              # 기본은 읽기만. 결과를 results 가지에 올리는 채점 단계만 쓰기(아래)
+
+concurrency:
+  group: 본평가
+  cancel-in-progress: false   # 앞 평가가 도는 중이면 다음 것은 기다림(겹쳐 돌지 않게)
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.mk.outputs.matrix }}
+      ai_matrix: ${{ steps.mk.outputs.ai_matrix }}
+      kind: ${{ steps.mk.outputs.kind }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt
+      - name: Claude Code 고정 버전(지문에 버전을 남김)
+        run: npm install -g @anthropic-ai/claude-code@2.1.332
+      - id: mk
+        name: 실행 목록 만들기
+        run: python -m evaluation.cloud matrix "${{ inputs.plan }}" >> "$GITHUB_OUTPUT"
+      - name: 지문 찍기(손으로 잠그지 않고, 이 순간 코드의 지문을 결과와 함께 보관 — 계획 10절)
+        run: |
+          python -m evaluation.freeze write evaluation/results/지문_클라우드.json --part all
+          echo "{\"commit\": \"${GITHUB_SHA}\", \"plan\": \"${{ inputs.plan }}\"}" > evaluation/results/커밋_클라우드.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: lock, path: "evaluation/results/*_클라우드.json", retention-days: 30, overwrite: true }
+
+  explore_code:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 270      # 탐색 240분(분석 계획 v2) + 준비
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - name: 탐색 중 AI 미호출
+        env: { PYTHONIOENCODING: utf-8 }
+        run: |
+          set +e
+          timeout 240m python -m hunter.run --target "${{ matrix.target }}" --charters deep --budget ${{ matrix.budget }} \
+            --seed ${{ matrix.seed }} --no-ai --run-id "${{ matrix.job }}"
+          rc=$?
+          mkdir -p "runs/${{ matrix.job }}" && echo $rc > "runs/${{ matrix.job }}/exit_code"
+          [ -f "runs/${{ matrix.job }}/steps.jsonl" ] && gzip -9 "runs/${{ matrix.job }}/steps.jsonl"
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "run-${{ matrix.job }}", path: "runs/${{ matrix.job }}", retention-days: 30, overwrite: true }
+      - name: 실패 규칙으로 판단(실패면 이 일만 '실패' — '실패한 일 다시 돌리기'로 같은 씨앗 한 번)
+        run: python -m evaluation.cloud check "runs/${{ matrix.job }}"
+
+  explore_ai:
+    needs: prepare
+    if: needs.prepare.outputs.ai_matrix != '{"include":[]}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330      # 탐색 300분 + 준비
+    strategy:
+      fail-fast: false
+      max-parallel: 2          # 'AI 호출'은 2개씩(구독 5시간 한도). 늘어난 실행은 목록 맨 뒤라 마지막에 돎
+      matrix: ${{ fromJSON(needs.prepare.outputs.ai_matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - run: npm install -g @anthropic-ai/claude-code@2.1.332
+      - name: 탐색 중 AI 호출(구독 토큰은 비밀값으로만, 화면·기록에 나오지 않음)
+        env:
+          PYTHONIOENCODING: utf-8
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          set +e
+          timeout 300m python -m hunter.run --target "${{ matrix.target }}" --charters ai --budget ${{ matrix.budget }} \
+            --seed ${{ matrix.seed }} --run-id "${{ matrix.job }}"
+          rc=$?
+          mkdir -p "runs/${{ matrix.job }}" && echo $rc > "runs/${{ matrix.job }}/exit_code"
+          [ -f "runs/${{ matrix.job }}/steps.jsonl" ] && gzip -9 "runs/${{ matrix.job }}/steps.jsonl"
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "run-${{ matrix.job }}", path: "runs/${{ matrix.job }}", retention-days: 30, overwrite: true }
+      - name: 실패 규칙으로 판단
+        run: python -m evaluation.cloud check "runs/${{ matrix.job }}"
+
+  score:
+    needs: [prepare, explore_code, explore_ai]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write          # results 가지에 결과 문서를 올리는 이 단계만
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: defect-hunter-agents }
+      - name: 정답 저장소(채점 단계만, 읽기 전용 열쇠)
+        if: needs.prepare.outputs.kind == 'merged'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: p3-sealed            # 탐색 저장소의 형제 폴더(코드가 ../p3-sealed를 봄)
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - working-directory: defect-hunter-agents
+        run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: defect-hunter-agents/_dl, pattern: "run-*", merge-multiple: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: lock, path: defect-hunter-agents/evaluation/results }
+      - name: 모으기·채점·결과표·결과 보고서
+        working-directory: defect-hunter-agents
+        env: { PYTHONIOENCODING: utf-8 }
+        run: |
+          python -m evaluation.cloud collect _dl "${{ needs.prepare.outputs.kind }}"
+          python -m evaluation.report evaluation/plans/클라우드.json $([ "${{ needs.prepare.outputs.kind }}" = merged ] && echo --with-tc)
+          python tools/final_report.py evaluation/plans/클라우드.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results
+          retention-days: 90
+          overwrite: true
+          path: |
+            defect-hunter-agents/evaluation/results/
+            defect-hunter-agents/evaluation/plans/클라우드.json
+            defect-hunter-agents/docs/결과_보고서.md
+            defect-hunter-agents/docs/결과_보고서.json
+      - name: results 가지에 결과 문서만 올림(휴대폰에서 바로 보기)
+        working-directory: defect-hunter-agents
+        run: python -m evaluation.cloud publish "${{ github.run_id }}"

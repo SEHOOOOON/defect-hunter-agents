@@ -1,0 +1,69 @@
+{
+  "variant_id": "DV-07",
+  "note": "어려운 연습 문제(조건 3개 겹침: 오류 장비가 먼저 + 여러 대 + 화씨). 조건 2개 조합으로는 안 보임(D-51)",
+  "defects": [
+    {
+      "defect_id": "DV-07-a",
+      "type": 19,
+      "group": "다",
+      "layer": "1층",
+      "severity": "Major",
+      "hard": "조건 3개",
+      "summary": "화씨 화면에서 오류 장비가 먼저 들어간 여러 대 적용을 하면, 그 뒤 장비들의 설정 온도가 바뀌지 않음",
+      "patches": [
+        {
+          "search": "          if (device.mode !== 'FAN' && device.mode !== 'DRY') {\n            changes.push(`설정온도:",
+          "replace": "          if (device.mode !== 'FAN' && device.mode !== 'DRY' && !(errorCount > 0 && currentTempUnit === 'F')) {\n            changes.push(`설정온도:"
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "switch_unit",
+            "args": {
+              "unit": "F"
+            }
+          },
+          {
+            "name": "setup_error",
+            "args": {
+              "dev_id": 3,
+              "code": "CH05"
+            }
+          },
+          {
+            "name": "toggle_multi"
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 5
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 7
+            }
+          },
+          {
+            "name": "temp_up"
+          },
+          {
+            "name": "apply"
+          }
+        ],
+        "expect": {
+          "kind": "diff"
+        }
+      },
+      "patches_v1": [
+        {
+          "search": "          if (pendingState.mode !== 'FAN' && pendingState.mode !== 'DRY') {\n            changes.push(`설정온도:",
+          "replace": "          if (pendingState.mode !== 'FAN' && pendingState.mode !== 'DRY' && !(errorCount > 0 && currentTempUnit === 'F')) {\n            changes.push(`설정온도:"
+        }
+      ],
+      "rebased": "v2 코드에 맞게 손으로 다시 씀(같은 결함, D-56)"
+    }
+  ]
+}

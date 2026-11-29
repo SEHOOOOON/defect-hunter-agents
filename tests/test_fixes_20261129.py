@@ -1,0 +1,63 @@
+"""2026-11-29 두 검수(통합 작업 목록 1-1·1-2)로 고친 것의 자체 시험. 브라우저 없이 흉내로 봅니다."""
+from pathlib import Path
+
+from evaluation import merge_bank, run_eval
+from hunter import claude_runner, explore
+
+
+def test_같은_모양_결함은_같은_사본에_넣지_않음(monkeypatch):
+    """검수 8번: 탐색은 같은 모양(규칙·값·장비/화면·동작)의 둘째 결함을 신고하지 않으므로 다른 사본으로 보냄."""
+    monkeypatch.setattr(merge_bank, "differs", lambda *a, **k: True)
+    monkeypatch.setattr(merge_bank, "_w", lambda p, t: p)
+    key = ("위반", "R-MODE-001-1", "mode", False, "apply")
+    d1 = {"defect_id": "A", "patches": [{"search": "aa", "replace": "AA"}]}
+    d2 = {"defect_id": "B", "patches": [{"search": "bb", "replace": "BB"}]}
+    copy = {"name": "MN-01", "text": "aa bb cc", "acc": []}
+    assert merge_bank.try_add(None, copy, d1, [{"name": "apply"}], {key}, "aa bb cc", Path(".")) is None
+    assert merge_bank.try_add(None, copy, d2, [{"name": "apply"}], {key}, "aa bb cc", Path(".")) == "같은 모양"
+    other = {"name": "MN-02", "text": "aa bb cc", "acc": []}
+    assert merge_bank.try_add(None, other, d2, [{"name": "apply"}], {key}, "aa bb cc", Path(".")) is None
+    # 모양이 다르면 같은 사본에 들어감
+    d3 = {"defect_id": "C", "patches": [{"search": "cc", "replace": "CC"}]}
+    assert merge_bank.try_add(None, copy, d3, [{"name": "apply"}], {("문구", "N대 적용")}, "aa bb cc", Path(".")) is None
+
+
+def test_판을_연달아_못_열면_무작위_누르기가_멈춤(monkeypatch, tmp_path):
+    """검수 1번: 열기 실패는 누른 수가 늘지 않아 끝없이 돌았음 → 3번 연달아 실패하면 멈추고 이유를 남김."""
+    class Broken:
+        def __init__(self, *a, **k):
+            pass
+
+        def open(self):
+            raise TimeoutError("첫 화면이 안 뜸")
+    monkeypatch.setattr(explore, "Vccs", Broken)
+    import random
+    ex = explore.Explorer(None, tmp_path / "x.html", [], "R999", tmp_path, budget=100)
+    n = ex.run_walks(random.Random(1))
+    assert n == explore.OPEN_FAIL_STOP and ex.stopped and ex.n_actions == 0
+
+
+def test_AI_호출_실패_세기():
+    """검수 10번: 다시 부른 뒤 성공하면 실패 아님, 끝내 못 받으면 역할별로 셈."""
+    recs = [{"role": "탐색 설계관", "attempt": 1, "result": "형식 오류"}, {"role": "탐색 설계관", "attempt": 2, "result": "성공"},
+            {"role": "의미 판정관", "attempt": 1, "result": "시간 초과(600초)"}, {"role": "의미 판정관", "attempt": 2, "result": "형식 오류"},
+            {"role": "원인 분석관", "attempt": 1, "result": "JSON 아님(종료 코드 1)"}]
+    assert claude_runner.failed_calls(recs) == {"의미 판정관": 1, "원인 분석관": 1}
+
+
+def test_실패_규칙():
+    """분석 계획 v2 4절: 탐색에 쓰이는 AI 호출 실패·탐색 멈춤은 실패, 원인 분석관 실패는 기록만."""
+    assert run_eval.failure_reason({"counts": {"ai_failed": {"원인 분석관": 2}}}) is None
+    assert "의미 판정관" in run_eval.failure_reason({"counts": {"ai_failed": {"의미 판정관": 1}}})
+    assert "멈춤" in run_eval.failure_reason({"counts": {"explore_stopped": "판을 3번 연달아 열지 못함"}})
+
+
+def test_본_평가_실행표_순서와_수():
+    """분석 계획 v2 3절: 4n + 6번, 늘어난 'AI 호출' 4번(첫째 보통·첫째 어려움 사본의 씨앗 2·3)은 맨 뒤."""
+    copies = [{"name": "MN-01", "kind": "보통"}, {"name": "MN-02", "kind": "보통"}, {"name": "MH-01", "kind": "어려움"}]
+    jobs = run_eval.merged_plan(copies)
+    assert len(jobs) == 4 * len(copies) + 6
+    tail = [(j["arm"], j["group"], j["seed"]) for j in jobs[-4:]]
+    assert tail == [("ai_team", "MN-01", 2), ("ai_team", "MH-01", 2), ("ai_team", "MN-01", 3), ("ai_team", "MH-01", 3)]
+    assert sum(1 for j in jobs if j["arm"] == "code_only" and j["target"] != "clean") == 3 * len(copies)
+    assert len({j["job"] for j in jobs}) == len(jobs)

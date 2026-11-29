@@ -1,0 +1,472 @@
+made: '2026-11-28T15:43:09'
+note: 사람 승인 전 후보. 승인한 것만 rules/상식_규칙.yaml로 옮김(D-43)
+calls:
+- role: 기준 정리관(상식 규칙)
+  prompt_version: e7469c7648eb
+  model: claude-opus-5-5
+  attempt: 1
+  seconds: 82.8
+  input_tokens: 2
+  output_tokens: 8330
+  cache_creation_tokens: 17857
+  cache_read_tokens: 0
+  total_cost_usd: 0.3094640000000001
+  num_turns: 2
+  result: 성공
+  stderr: ''
+  models_used:
+  - claude-opus-5-5
+rules:
+- cand_id: C-01
+  statement: 같은 적용을 두 번 눌러도 한 번 누른 것과 장비 상태가 같아야 한다.
+  why: 관리자가 응답이 늦을 때 적용을 한 번 더 누르는 일은 흔하므로, 두 번째 적용 때문에 값이 더 바뀌면 안 된다.
+  kind: 반복
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 5
+  - name: set_power
+    args:
+      'on': true
+  - name: set_mode
+    args:
+      mode: HEAT
+  - name: temp_up
+  - name: set_fan
+    args:
+      fan: HIGH
+  - name: apply
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 5
+  - name: set_power
+    args:
+      'on': true
+  - name: set_mode
+    args:
+      mode: HEAT
+  - name: temp_up
+  - name: set_fan
+    args:
+      fan: HIGH
+  - name: apply
+  - name: apply
+  compare:
+  - devices
+  - cards
+  - panel
+  - overview
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-02
+  statement: 적용 전에 온도를 한 칸 올렸다가 한 칸 내리고 적용하면, 아무것도 바꾸지 않고 적용한 것과 결과가 같아야 한다.
+  why: 올림과 내림은 서로 반대 동작이라 합치면 아무 변화가 없어야 한다.
+  kind: 되돌리기
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 6
+  - name: temp_up
+  - name: temp_down
+  - name: apply
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 6
+  - name: apply
+  compare:
+  - devices
+  - cards
+  - panel
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-03
+  statement: 표시 단위를 °F로 바꿨다가 다시 °C로 바꾸면 화면이 단위를 바꾸기 전과 같아야 한다.
+  why: 단위 전환은 보이는 방식만 바꾸므로 원래 단위로 돌아오면 화면도 원래대로 돌아와야 한다.
+  kind: 왕복
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 4
+  - name: switch_unit
+    args:
+      unit: F
+  - name: switch_unit
+    args:
+      unit: C
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 4
+  compare:
+  - cards
+  - panel
+  - devices
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-04
+  statement: 전원을 켜고 온도를 한 칸 올려 적용한 뒤, 전원을 끄고 온도를 한 칸 내려 다시 적용하면 장비가 처음 상태로 돌아와야 한다.
+  why: 켜기·끄기와 올림·내림은 같은 크기로 반대 방향이므로 반대로 다시 적용하면 원래 값이 되어야 한다.
+  kind: 대칭
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 8
+  - name: set_power
+    args:
+      'on': true
+  - name: temp_up
+  - name: apply
+  - name: set_power
+    args:
+      'on': false
+  - name: temp_down
+  - name: apply
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 8
+  compare:
+  - devices
+  - cards
+  - overview
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-05
+  statement: 적용 전에 모드·풍량·온도를 바꾸는 순서만 다르면 적용한 결과는 같아야 한다.
+  why: 적용 버튼을 누르기 전에는 바꾼 값만 모아 두는 것이므로 어떤 순서로 바꿨는지는 결과에 영향을 주면 안 된다.
+  kind: 순서 바꾸기
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 3
+  - name: set_mode
+    args:
+      mode: HEAT
+  - name: set_fan
+    args:
+      fan: HIGH
+  - name: temp_up
+  - name: set_power
+    args:
+      'on': true
+  - name: apply
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 3
+  - name: set_power
+    args:
+      'on': true
+  - name: temp_up
+  - name: set_fan
+    args:
+      fan: HIGH
+  - name: set_mode
+    args:
+      mode: HEAT
+  - name: apply
+  compare:
+  - devices
+  - cards
+  - panel
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-06
+  statement: 장비 두 대를 함께 골라 한 번에 적용한 결과는 두 대에 하나씩 따로 적용한 결과와 같아야 한다.
+  why: 복수 적용은 여러 대에 같은 명령을 한 번에 내리는 편의 기능일 뿐이므로 결과가 개별 적용과 같아야 한다(복수 선택으로 바꿔도 지금 고른
+    장비는 목록에 남는다고 가정).
+  kind: 같은 일 두 가지 방법
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 2
+  - name: toggle_multi
+  - name: select_card
+    args:
+      dev_id: 3
+  - name: set_power
+    args:
+      'on': true
+  - name: set_mode
+    args:
+      mode: HEAT
+  - name: set_fan
+    args:
+      fan: MED
+  - name: temp_up
+  - name: apply
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 2
+  - name: set_power
+    args:
+      'on': true
+  - name: set_mode
+    args:
+      mode: HEAT
+  - name: set_fan
+    args:
+      fan: MED
+  - name: temp_up
+  - name: apply
+  - name: select_card
+    args:
+      dev_id: 3
+  - name: set_power
+    args:
+      'on': true
+  - name: set_mode
+    args:
+      mode: HEAT
+  - name: set_fan
+    args:
+      fan: MED
+  - name: temp_up
+  - name: apply
+  compare:
+  - devices
+  - cards
+  - overview
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-07
+  statement: 복수 선택에서 장비를 고른 순서만 다르면 한 번에 적용한 뒤의 장비 상태는 같아야 한다.
+  why: 대상 목록은 어떤 장비가 들어 있는지가 중요하지 고른 순서는 명령 결과와 상관이 없다.
+  kind: 순서 바꾸기
+  seq_a:
+  - name: toggle_multi
+  - name: select_card
+    args:
+      dev_id: 10
+  - name: select_card
+    args:
+      dev_id: 11
+  - name: set_power
+    args:
+      'on': true
+  - name: set_fan
+    args:
+      fan: AUTO
+  - name: apply
+  seq_b:
+  - name: toggle_multi
+  - name: select_card
+    args:
+      dev_id: 11
+  - name: select_card
+    args:
+      dev_id: 10
+  - name: set_power
+    args:
+      'on': true
+  - name: set_fan
+    args:
+      fan: AUTO
+  - name: apply
+  compare:
+  - devices
+  - cards
+  - overview
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-08
+  statement: 온도를 바꾼 뒤 적용 전에 표시 단위를 °F로 바꿔도 적용한 장비 상태는 단위를 바꾸지 않은 경우와 같아야 한다.
+  why: 단위는 보이는 방식일 뿐이라서 바꿔 둔 값을 지우거나 다른 값으로 적용하게 만들면 안 된다.
+  kind: 보존
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 9
+  - name: temp_up
+  - name: temp_up
+  - name: apply
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 9
+  - name: temp_up
+  - name: temp_up
+  - name: switch_unit
+    args:
+      unit: F
+  - name: apply
+  compare:
+  - devices
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-09
+  statement: 여러 장비 카드를 눌러 보기만 하고 적용하지 않으면 어떤 장비의 상태도 바뀌면 안 된다.
+  why: 카드를 누르는 것은 상태를 살펴보는 일일 뿐이고 장비에 명령을 내리는 일이 아니다.
+  kind: 보존
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 1
+  - name: select_card
+    args:
+      dev_id: 7
+  - name: select_card
+    args:
+      dev_id: 12
+  - name: select_card
+    args:
+      dev_id: 16
+  - name: select_card
+    args:
+      dev_id: 4
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 4
+  compare:
+  - devices
+  - cards
+  - overview
+  - panel
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-10
+  statement: 장비를 잠갔다가 다시 잠금 해제하면 잠그기 전과 장비 상태가 같아야 한다.
+  why: 잠금은 조작을 막는 표시일 뿐이므로 해제하면 다른 값의 변화 없이 원래대로 돌아와야 한다.
+  kind: 왕복
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 13
+  - name: set_mode
+    args:
+      mode: AUTO
+  - name: set_fan
+    args:
+      fan: HIGH
+  - name: apply
+  - name: set_lock
+    args:
+      'on': true
+  - name: apply
+  - name: set_lock
+    args:
+      'on': false
+  - name: apply
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 13
+  - name: set_mode
+    args:
+      mode: AUTO
+  - name: set_fan
+    args:
+      fan: HIGH
+  - name: apply
+  compare:
+  - devices
+  - cards
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-11
+  statement: 정지 상태의 장비에 오류가 났다가 풀리면 모드·설정 온도·풍량·잠금은 오류가 나기 전 값 그대로여야 한다.
+  why: 오류 해제는 오류 코드를 지우고 정지로 돌리는 일이므로 관리자가 맞춰 둔 다른 설정까지 지우면 안 된다.
+  kind: 보존
+  seq_a:
+  - name: select_card
+    args:
+      dev_id: 7
+  - name: set_mode
+    args:
+      mode: HEAT
+  - name: set_fan
+    args:
+      fan: HIGH
+  - name: temp_up
+  - name: apply
+  - name: setup_error
+    args:
+      dev_id: 7
+      code: CH05
+  - name: setup_clear_error
+    args:
+      dev_id: 7
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 7
+  - name: set_mode
+    args:
+      mode: HEAT
+  - name: set_fan
+    args:
+      fan: HIGH
+  - name: temp_up
+  - name: apply
+  compare:
+  - devices
+  - cards
+  - overview
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'
+- cand_id: C-12
+  statement: 권한을 VIEWER로 바꿨다가 다시 ADMIN으로 돌리면, 권한을 바꾼 적이 없을 때와 똑같이 제어가 되어야 한다.
+  why: 권한을 원래대로 돌렸는데 제어가 계속 막히거나 결과가 다르면 관리자는 장비를 다룰 수 없다.
+  kind: 왕복
+  seq_a:
+  - name: setup_role
+    args:
+      role: VIEWER
+  - name: setup_role
+    args:
+      role: ADMIN
+  - name: select_card
+    args:
+      dev_id: 4
+  - name: set_power
+    args:
+      'on': true
+  - name: set_mode
+    args:
+      mode: DRY
+  - name: apply
+  seq_b:
+  - name: select_card
+    args:
+      dev_id: 4
+  - name: set_power
+    args:
+      'on': true
+  - name: set_mode
+    args:
+      mode: DRY
+  - name: apply
+  compare:
+  - devices
+  - cards
+  - overview
+  expect: same
+  clean_check: 고친 판에서 맞음
+  approval: 승인
+  decided: '2026-11-28'

@@ -1,0 +1,9 @@
+# 프로젝트3 실행 환경 (2026-11-26 이 PC에서 확인한 버전)
+# Python 3.10.9, Chromium 149.0.7827.55 (Playwright가 설치한 브라우저)
+playwright==1.61.0
+pytest==8.4.2
+pytest-playwright==0.8.0
+pytest-html==4.2.0
+pytest-json-report==1.5.0
+jsonschema==4.18.4
+PyYAML==6.0.1

@@ -1,0 +1,42 @@
+{
+  "variant_id": "DV-05",
+  "note": "규칙 카드로는 안 잡히는 결함(기준 밖 의심 경로 시험용, D-41)",
+  "defects": [
+    {
+      "defect_id": "DV-05-a",
+      "type": 0,
+      "group": "밖",
+      "layer": "기준 밖",
+      "severity": "Major",
+      "summary": "섭씨에서 온도 − 버튼이 한 번에 2°C씩 내려감(+ 버튼은 1°C). 범위(16~30) 안이라 규칙 카드로는 안 잡힘",
+      "patches": [
+        {
+          "search": "        const target = pendingState.setTemp + val;",
+          "replace": "        const target = pendingState.setTemp + (val < 0 ? val * 2 : val);"
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 3
+            }
+          },
+          {
+            "name": "temp_up"
+          },
+          {
+            "name": "temp_down"
+          },
+          {
+            "name": "apply"
+          }
+        ],
+        "expect": {
+          "kind": "diff"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "variant_id": "DV-02",
+  "defects": [
+    {
+      "defect_id": "DV-02-a",
+      "type": 9,
+      "group": "나",
+      "layer": "1층",
+      "severity": "Major",
+      "summary": "게이트웨이 복구 뒤 오류 장비가 ERROR가 아니라 STOP이 됨",
+      "patches": [
+        {
+          "search": "          if (device.errorCode) {\n            device.status = 'ERROR';",
+          "replace": "          if (device.errorCode && device.status !== 'OFFLINE') {\n            device.status = 'ERROR';"
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "setup_error",
+            "args": {
+              "dev_id": 5,
+              "code": "CH05"
+            }
+          },
+          {
+            "name": "setup_gateway",
+            "args": {
+              "online": false
+            }
+          },
+          {
+            "name": "setup_gateway",
+            "args": {
+              "online": true
+            }
+          }
+        ],
+        "expect": {
+          "kind": "value",
+          "rule_id": "R-GATEWAY-002-1",
+          "field": "status"
+        }
+      }
+    }
+  ]
+}

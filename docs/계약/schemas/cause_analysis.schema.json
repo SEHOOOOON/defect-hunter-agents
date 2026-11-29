@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "원인 분석관 출력",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "suspected_cause",
+    "fix_suggestion",
+    "severity_suggested"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string"
+    },
+    "suspected_cause": {
+      "type": "object",
+      "required": [
+        "location",
+        "explanation"
+      ],
+      "properties": {
+        "location": {
+          "type": "string"
+        },
+        "explanation": {
+          "type": "string"
+        }
+      }
+    },
+    "fix_suggestion": {
+      "type": "string"
+    },
+    "severity_suggested": {
+      "enum": [
+        "Critical",
+        "Major",
+        "Comment"
+      ]
+    }
+  }
+}

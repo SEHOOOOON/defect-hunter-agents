@@ -1,0 +1,64 @@
+"""기록 다시 판정: 실행 기록(steps.jsonl)을 브라우저 없이 감지기에 다시 대어 위반을 셉니다.
+
+- 감지기를 고친 뒤 같은 기록으로 다시 확인할 때 씁니다(탐색을 다시 하지 않음).
+- 기록에는 차터의 첫 단계에만 '이전 상태'가 있고, 나머지는 바로 앞 단계의 상태를 이전 상태로 씁니다(explore.py와 같음).
+실행: python -m hunter.replay_check runs/R005
+"""
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+from hunter import oracle
+
+
+def records(run_dir: Path):
+    prev, cur_ch = None, None
+    with open(Path(run_dir) / "steps.jsonl", encoding="utf-8") as f:
+        for line in f:
+            r = json.loads(line)
+            if r.get("charter_id") != cur_ch or "before" in r:
+                cur_ch, prev = r.get("charter_id"), None
+            if "before" not in r:
+                r["before"] = prev
+            prev = r.get("state")
+            yield r
+
+
+def main(argv=None) -> int:
+    run_dir = Path((argv or sys.argv[1:])[0])
+    rules, holds = oracle.load_rules(), oracle.load_holds()
+    counts, held, examples = Counter(), Counter(), {}
+    ctx, ch, prev_keys = None, object(), set()
+    n = 0
+    for r in records(run_dir):
+        if r.get("charter_id") != ch:
+            ch, ctx, prev_keys = r.get("charter_id"), oracle.Ctx(), set()
+        if not r.get("ok") or not r.get("before"):
+            continue
+        n += 1
+        viol, _, _ = oracle.evaluate(rules, r, ctx, holds)
+        now = set()
+        for v in viol:
+            k = (v["rule_id"], v["device"], v["field"], str(v["actual"]))
+            now.add(k)
+            if k in prev_keys:
+                continue
+            if v.get("held"):
+                held[v["held"]] += 1
+                continue
+            key = (v["rule_id"], v["field"], r["action"]["name"])
+            counts[key] += 1
+            examples.setdefault(key, {"step": r["id"], "charter": ch, "device": v["device"], "expected": str(v["expected"])[:80],
+                                      "actual": str(v["actual"])[:80], "detail": v.get("detail", "")})
+        prev_keys = now
+    print(f"판정한 단계 {n}개 · 새 위반 {sum(counts.values())}번(종류 {len(counts)}) · 보류 {dict(held)}")
+    for key, c in counts.most_common():
+        print(f"  {c:4d}  {key}  예: {examples[key]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

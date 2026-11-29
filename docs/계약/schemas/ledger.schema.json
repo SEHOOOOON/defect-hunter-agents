@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "실행 원장",
+  "type": "object",
+  "required": [
+    "run_id",
+    "arm",
+    "target",
+    "inputs",
+    "env",
+    "budget",
+    "calls",
+    "counts",
+    "coverage",
+    "stopped"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "pattern": "^R[0-9]{3}$"
+    },
+    "arm": {
+      "enum": [
+        "code_only",
+        "baseline_tc",
+        "ai_team",
+        "human"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "name",
+        "sha256"
+      ]
+    },
+    "inputs": {
+      "type": "object"
+    },
+    "env": {
+      "type": "object"
+    },
+    "budget": {
+      "type": "object"
+    },
+    "calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "role",
+          "prompt_version",
+          "input_tokens",
+          "output_tokens",
+          "total_cost_usd",
+          "seconds",
+          "result"
+        ]
+      }
+    },
+    "counts": {
+      "type": "object"
+    },
+    "coverage": {
+      "type": "object"
+    },
+    "stopped": {
+      "type": "string"
+    }
+  }
+}

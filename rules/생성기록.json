@@ -1,0 +1,30 @@
+{
+  "calls": [
+    {
+      "role": "기준 정리관",
+      "prompt_version": "a84849eed430",
+      "model": "claude-opus-5-5",
+      "attempt": 1,
+      "seconds": 125.0,
+      "input_tokens": 2,
+      "output_tokens": 15715,
+      "cache_creation_tokens": 12533,
+      "cache_read_tokens": 0,
+      "total_cost_usd": 0.41457200000000005,
+      "num_turns": 2,
+      "result": "성공",
+      "stderr": "",
+      "models_used": [
+        "claude-opus-5-5"
+      ]
+    }
+  ],
+  "when": "2026-11-27T19:42:48",
+  "cli_version": "2.1.332 (Claude Code)",
+  "inputs": {
+    "srs_sha256": "78A101179E466BA8AF4EE7D34A1AE5754F4BB54E3772C5D0C7276640F55509D9",
+    "prompt_sha256": "A84849EED4302739FE868E691DA24338CAFA9CCD1BF4042E19D5A7ADE6A914F7",
+    "schema_sha256": "7682F2424E79FFEF917D63B0DF3B808A5D3699F1B97F5E30B6752419026D4967"
+  },
+  "note": "total_cost_usd는 API로 했다면 얼마였을지의 환산 추정치이며 실제 청구액이 아닙니다(구독 실행)."
+}

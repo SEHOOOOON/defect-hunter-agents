@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "기준 정리관 출력 — 시험 축(입력 모델, D-54)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["factors", "constraints"],
+  "properties": {
+    "factors": {
+      "type": "array", "minItems": 2, "maxItems": 9,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["factor_id", "name", "why", "phase", "levels"],
+        "properties": {
+          "factor_id": {"type": "string"},
+          "name": {"type": "string"},
+          "why": {"type": "string"},
+          "phase": {"enum": ["준비", "선택", "요청", "끼우기", "적용 뒤"]},
+          "levels": {
+            "type": "array", "minItems": 2, "maxItems": 5,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["level_id", "name", "steps"],
+              "properties": {
+                "level_id": {"type": "string"},
+                "name": {"type": "string"},
+                "steps": {
+                  "type": "array", "maxItems": 12,
+                  "items": {
+                    "type": "object", "additionalProperties": false, "required": ["name"],
+                    "properties": {
+                      "name": {"type": "string"},
+                      "args": {"type": "object", "additionalProperties": false, "properties": {
+                        "dev_id": {"type": "integer", "minimum": 1, "maximum": 16},
+                        "on": {"type": "boolean"},
+                        "mode": {"enum": ["COOL", "HEAT", "FAN", "DRY", "AUTO"]},
+                        "fan": {"enum": ["LOW", "MED", "HIGH", "AUTO"]},
+                        "unit": {"enum": ["C", "F"]},
+                        "code": {"enum": ["CH05", "CH21"]},
+                        "online": {"type": "boolean"},
+                        "role": {"enum": ["ADMIN", "VIEWER"]}
+                      }}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "constraints": {
+      "type": "array", "maxItems": 20,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["a", "b", "why"],
+        "properties": {"a": {"type": "string"}, "b": {"type": "string"}, "why": {"type": "string"}}
+      }
+    }
+  }
+}

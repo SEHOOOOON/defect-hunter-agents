@@ -1,0 +1,68 @@
+{
+  "variant_id": "DV-08",
+  "note": "어려운 연습 문제(긴 순서·누적: 같은 장비에 세 번째 적용부터 풍량이 반영 안 됨). 한 창에서 적용 2번까지만 하는 조합 탐색으로는 안 보임(D-51)",
+  "defects": [
+    {
+      "defect_id": "DV-08-a",
+      "type": 18,
+      "group": "바",
+      "layer": "1층",
+      "severity": "Major",
+      "hard": "누적",
+      "summary": "같은 장비에 적용을 세 번 이상 하면 그때부터 풍량 변경이 반영되지 않음",
+      "patches": [
+        {
+          "search": "        if (req.includes('fanSpeed') && device.fanSpeed !== pendingState.fanSpeed) {\n          changes.push(`풍량:",
+          "replace": "        device.cmdCount = (device.cmdCount || 0) + 1;\n        if (req.includes('fanSpeed') && device.fanSpeed !== pendingState.fanSpeed && device.cmdCount <= 2) {\n          changes.push(`풍량:"
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 2
+            }
+          },
+          {
+            "name": "set_fan",
+            "args": {
+              "fan": "HIGH"
+            }
+          },
+          {
+            "name": "apply"
+          },
+          {
+            "name": "set_fan",
+            "args": {
+              "fan": "LOW"
+            }
+          },
+          {
+            "name": "apply"
+          },
+          {
+            "name": "set_fan",
+            "args": {
+              "fan": "MED"
+            }
+          },
+          {
+            "name": "apply"
+          }
+        ],
+        "expect": {
+          "kind": "diff"
+        }
+      },
+      "patches_v1": [
+        {
+          "search": "        if (device.fanSpeed !== pendingState.fanSpeed) {\n          changes.push(`풍량:",
+          "replace": "        device.cmdCount = (device.cmdCount || 0) + 1;\n        if (device.fanSpeed !== pendingState.fanSpeed && device.cmdCount <= 2) {\n          changes.push(`풍량:"
+        }
+      ],
+      "rebased": "v2 코드에 맞게 손으로 다시 씀(같은 결함, D-56)"
+    }
+  ]
+}

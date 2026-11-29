@@ -1,0 +1,45 @@
+{
+  "variant_id": "DV-06",
+  "note": "규칙 카드로는 안 잡히는 결함(기준 밖 의심 경로 시험용, D-41)",
+  "defects": [
+    {
+      "defect_id": "DV-06-a",
+      "type": 0,
+      "group": "밖",
+      "layer": "기준 밖",
+      "severity": "Major",
+      "summary": "복수 선택을 끄면 마지막에 누른 장비가 아니라 처음 선택돼 있던 장비가 남음(패널 대기값은 마지막 장비 것이라 엉뚱한 장비에 적용될 수 있음)",
+      "patches": [
+        {
+          "search": "          const keepId = selectedUnitIds[selectedUnitIds.length - 1];",
+          "replace": "          const keepId = selectedUnitIds[0];"
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "toggle_multi"
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 2
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 5
+            }
+          },
+          {
+            "name": "toggle_multi"
+          }
+        ],
+        "expect": {
+          "kind": "diff"
+        }
+      }
+    }
+  ]
+}

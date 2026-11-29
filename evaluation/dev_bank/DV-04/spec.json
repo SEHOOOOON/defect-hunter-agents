@@ -1,0 +1,102 @@
+{
+  "variant_id": "DV-04",
+  "defects": [
+    {
+      "defect_id": "DV-04-a",
+      "type": 20,
+      "group": "마",
+      "layer": "2층",
+      "severity": "Major",
+      "summary": "VIEWER 차단 안내가 '잠금 상태' 때문이라고 잘못 안내함(의미 유형)",
+      "patches": [
+        {
+          "search": "showToast('뷰어 권한은 제어 명령을 전송할 수 없습니다.', true);",
+          "replace": "showToast('잠금 상태의 기기는 제어할 수 없습니다.', true);"
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "setup_role",
+            "args": {
+              "role": "VIEWER"
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 2
+            }
+          },
+          {
+            "name": "set_power",
+            "args": {
+              "on": true
+            }
+          },
+          {
+            "name": "apply"
+          }
+        ],
+        "expect": {
+          "kind": "toast",
+          "contains": "잠금 상태의 기기는 제어할 수 없습니다"
+        }
+      }
+    },
+    {
+      "defect_id": "DV-04-b",
+      "type": 2,
+      "group": "가",
+      "layer": "1층",
+      "severity": "Major",
+      "summary": "°F에서 °C로 바꾸면 모든 장비의 내부 설정 온도가 정수로 반올림됨",
+      "patches": [
+        {
+          "search": "      currentTempUnit = unit;\n      const cBtn = document.getElementById('unit-c-btn');",
+          "replace": "      currentTempUnit = unit;\n      if (unit === 'C') devices.forEach(d => { d.setTemp = Math.round(d.setTemp); });\n      const cBtn = document.getElementById('unit-c-btn');"
+        }
+      ],
+      "observe": {
+        "steps": [
+          {
+            "name": "switch_unit",
+            "args": {
+              "unit": "F"
+            }
+          },
+          {
+            "name": "select_card",
+            "args": {
+              "dev_id": 3
+            }
+          },
+          {
+            "name": "temp_up"
+          },
+          {
+            "name": "apply"
+          },
+          {
+            "name": "switch_unit",
+            "args": {
+              "unit": "C"
+            }
+          }
+        ],
+        "expect": {
+          "kind": "value",
+          "rule_id": "R-TEMP-002-1",
+          "field": "setTemp"
+        }
+      },
+      "patches_v1": [
+        {
+          "search": "    function switchTempUnit(unit) {\n      currentTempUnit = unit;",
+          "replace": "    function switchTempUnit(unit) {\n      currentTempUnit = unit;\n      if (unit === 'C') devices.forEach(d => { d.setTemp = Math.round(d.setTemp); });"
+        }
+      ],
+      "rebased": "옛 고친 판 → v2(3방향 합치기, D-56)"
+    }
+  ]
+}

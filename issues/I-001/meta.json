@@ -1,0 +1,14 @@
+{
+  "id": "I-001",
+  "title": "온도 − 버튼으로 설정 온도가 15°C까지 내려가고 적용됨 (하한 16°C 위반)",
+  "layer": "1층",
+  "severity": "Major",
+  "status": "확정",
+  "occurrences": 1,
+  "known": "K-01",
+  "from": "C-R003-001",
+  "signature": "R-TEMP-001-1|setTemp|device|apply+select_card+temp_down",
+  "rule_id": "R-TEMP-001-1",
+  "target": "original",
+  "approved": "2026-11-27"
+}
