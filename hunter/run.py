@@ -276,7 +276,11 @@ def main(argv=None) -> int:
     (out / "relations.json").write_text(json.dumps(ex.relations, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (out / "요약.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     from hunter import report_run
-    report_run.write(out)  # 실행마다 HTML 보고서 한 장(PLAN 10-5)
+    try:
+        report_run.write(out)  # 실행마다 HTML 보고서 한 장(PLAN 10-5)
+    except Exception as e:  # noqa: BLE001 — 보기용 보고서 한 장이 실패해도 결과(원장)는 이미 썼으므로 실행을 실패로 만들지 않음(2026-11-29)
+        (out / "보고서_오류.txt").write_text(f"{type(e).__name__}: {e}\n", encoding="utf-8")
+        print(f"  (보기용 보고서를 못 만듦: {type(e).__name__} — 원장은 그대로, runs/{run_id}/보고서_오류.txt)")
     return 0
 
 

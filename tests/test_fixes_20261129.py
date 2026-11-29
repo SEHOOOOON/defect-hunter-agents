@@ -61,3 +61,17 @@ def test_본_평가_실행표_순서와_수():
     assert tail == [("ai_team", "MN-01", 2), ("ai_team", "MH-01", 2), ("ai_team", "MN-01", 3), ("ai_team", "MH-01", 3)]
     assert sum(1 for j in jobs if j["arm"] == "code_only" and j["target"] != "clean") == 3 * len(copies)
     assert len({j["job"] for j in jobs}) == len(jobs)
+
+
+def test_실행_보고서는_재현_스크립트_없는_신고도_씀(tmp_path):
+    """2026-11-29 AI 짧은 연습(R058)이 찾음: AI 쪽 '알려진 결함 다시 찾음'·'의미 결함 후보'는 재현 기록이 없어 보고서가 멈췄음."""
+    import json
+    from hunter import report_run
+    led = {"run_id": "RT", "arm": "ai_team", "target": {"name": "t"}, "stopped": "예산 다 씀", "when": "-", "calls": [],
+           "counts": {"actions": 10, "exec_errors": 0, "held": {}},
+           "coverage": {"cells_filled": 1, "cells_total": 2},
+           "found": [{"id": "S-1", "layer": "2층", "rule_id": "R-X", "known_issue": "K-03", "status": "알려진 결함 다시 찾음"},
+                     {"id": "C-1", "layer": "1층", "rule_id": "R-Y", "repro": {"reproduced": 2}, "issue": "runs/RT/candidates/C-1/issue.md"}]}
+    (tmp_path / "ledger.json").write_text(json.dumps(led, ensure_ascii=False), encoding="utf-8")
+    html = report_run.write(tmp_path).read_text(encoding="utf-8")
+    assert "S-1" in html and "-/2" in html and "2/2" in html

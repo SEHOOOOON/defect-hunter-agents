@@ -40,7 +40,9 @@ def render(run_dir: Path) -> str:
     lay = lambda ly: sum(1 for f in found if f.get("layer") == ly and not f.get("known_issue"))
     rows = "".join(
         f"<tr><td>{esc(f['id'])}</td><td>{esc(LAYER.get(f.get('layer'), f.get('layer')))}</td><td>{esc(f.get('rule_id'))}</td>"
-        f"<td>{esc(('이미 확정: ' + f['known_issue']) if f.get('known_issue') else '새 신고')}</td><td>{esc(f['repro']['reproduced'])}/2</td>"
+        f"<td>{esc(('이미 확정: ' + f['known_issue']) if f.get('known_issue') else '새 신고')}</td>"
+        # 2026-11-29: AI 쪽 신고 중 '알려진 결함 다시 찾음'·'의미 결함 후보'는 재현 스크립트가 없음 → 보고서가 멈췄음(AI 짧은 연습 R058이 찾음)
+        f"<td>{esc((f.get('repro') or {}).get('reproduced', '-'))}/2</td>"
         f"<td><a href=\"{esc(link(f.get('issue', ''), led['run_id']))}\">"
         f"{esc(f.get('issue', ''))}</a></td></tr>" for f in found)
     orows = "".join(
