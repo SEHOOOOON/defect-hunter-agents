@@ -34,4 +34,6 @@ def test_라운드가_설계관_차터를_검사해_실행하고_멈춤(tmp_path
     assert rounds[0]["actions"] == 12 and len(calls) >= 1
     assert "## 라운드 요약" in sent[0] and "CH-A2" in sent[0]          # 요약과 차터 ID 접두어를 넘김
     assert any("목록 밖 동작: open_drawer" in d for d in ex.dropped)  # 목록 밖 동작은 버림
-    assert ex.n_actions <= 40 and stopped in ("예산 다 씀", "두 라운드 연속 새 칸 없음", "라운드 상한")
+    assert ex.n_actions <= 40 and (stopped.startswith("예산 다 씀") or stopped in ("두 라운드 연속 새 칸 없음", "라운드 상한"))
+    # D-77: 첫 설계관 라운드 뒤 남은 예산이 50동작 미만이면 다시 부르지 않음(40동작 예산이라 1번만)
+    assert len(sent) == 1 and stopped.startswith("예산 다 씀(남은")

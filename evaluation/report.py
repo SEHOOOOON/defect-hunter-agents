@@ -113,7 +113,8 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
         plan["jobs"] += json.loads(ep.read_text(encoding="utf-8"))["jobs"]
     arms = defaultdict(lambda: {"defects": {}, "ran": set(), "issues": 0, "matched": 0, "dup": 0, "unmatched": 0, "known": 0,
                                 "outside_total": 0, "outside_matched": 0, "q_pointed": 0, "cost": 0.0, "coverage": [], "load": [], "runs": 0, "clean_fa": [], "rows": [],
-                                "tries": defaultdict(int), "hits": {}, "found_d": {}, "miss_d": {}, "by_seed": defaultdict(int)})
+                                "tries": defaultdict(int), "hits": {}, "found_d": {}, "miss_d": {}, "by_seed": defaultdict(int),
+                                "seed_found": defaultdict(set), "seed_ran": set()})  # 씨앗별 찾은 결함(짝 비교, 5-15)
     defects_all = {}
     tc_done = {}
     res_author = {}  # 판 → 출제 모델(시험 문제판만)
@@ -152,12 +153,14 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
                 au = d0.get("author_model") or spj.get("author_model")
                 res_author[(m["variant"], d0["defect_id"])] = au if au and not str(au).startswith("섞임") else "claude-opus-5-5"
         a["tries"][m["variant"]] += 1
+        a["seed_ran"].add((m["variant"], job.get("seed")))
         for d in m["defects"]:
             key = (m["variant"], d["defect_id"])
             defects_all.setdefault(key, d)
             if d.get("found_by"):
                 a["hits"][key] = a["hits"].get(key, 0) + 1
                 a["found_d"].setdefault(key, d)
+                a["seed_found"][job.get("seed")].add(key)
                 if d.get("observable", True):
                     a["by_seed"][job.get("seed")] += 1
             else:
@@ -270,6 +273,18 @@ def render(res: dict) -> str:
               "- '같은 조건 비교(3 대 3)' = 두 방식 모두 3번 돌려 다수결로 견줌. '예비 비교' = 'AI 호출'이 1번뿐이라 운과 AI 효과를 가르지 못함(분석 계획 v2 5-6).",
               f"- 탐색 중 AI 호출일 때만 찾은 결함 {len(share)}개: " + (", ".join(f"{v}/{d}" for v, d in share) or "없음"),
               f"- 탐색 중 AI 미호출로는 찾았는데 AI 호출일 때 놓친 결함 {len(lost)}개: " + (", ".join(f"{v}/{d}" for v, d in lost) or "없음")]
+        # 2026-11-29(D-79, 결과 전): 씨앗 1끼리 짝 비교(보조). 씨앗이 같으면 공통 앞부분(약 4,900동작)이 똑같아
+        # 차이는 그 뒤 구간(AI 설계 vs 무작위 누르기)과 AI 판정에서만 생김. '예비 비교'(AI 1번 vs 다수결 3번)를 보완
+        pair = sorted({v for (v, sd) in arms["ai_team"]["seed_ran"] if sd == 1 and (v, 1) in arms["code_only"]["seed_ran"]})
+        if pair:
+            dset = {k for k in den if k[0] in pair}
+            ai1 = arms["ai_team"]["seed_found"].get(1, set()) & dset
+            co1 = arms["code_only"]["seed_found"].get(1, set()) & dset
+            L += ["", "### 씨앗 1끼리 짝 비교(보조, 분석 계획 v2 5-15)", "",
+                  "- 두 방식 모두 씨앗 1로 돌린 판만 견줌. 씨앗이 같으면 공통 앞부분이 똑같아, 차이는 그 뒤 구간과 AI 판정에서만 생김. "
+                  "방식마다 1번씩이라 운을 가르지 못하는 것은 '예비 비교'와 같음.",
+                  f"- 판 {len(pair)}장({', '.join(pair)}), 시험한 결함 {len(dset)}개 · AI 호출이 찾음 {len(ai1)}개 · AI 미호출이 찾음 {len(co1)}개 · "
+                  f"둘 다 {len(ai1 & co1)}개 · AI 호출만 {len(ai1 - co1)}개 · AI 미호출만 {len(co1 - ai1)}개"]
     cfa = [r for a in arms.values() for r in a["clean_fa"]]
     if cfa:
         L += ["", "## 5. 고친 판에서 나온 잘못된 신고(0이어야 좋음)", "", "| 실행 | 신고(알려진 결함 제외) | 규칙 밖 의심 |", "|---|---|---|"]

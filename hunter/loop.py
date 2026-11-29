@@ -68,6 +68,12 @@ def common_prefix(seed: int) -> list[dict]:
     return charter_lib.systematic(seed, rounds=1) + probes.three_way(seed) + probes.mixed(seed) + input_model.charters(seed=seed)
 
 
+# 2026-11-29(D-77): 둘째 설계관 라운드부터는 남은 예산이 이보다 적으면 AI를 다시 부르지 않음. 7,000동작 실행 3번에서
+# 남은 112·22·5·9·2동작에 설계관을 불러 한 번에 17동작 이하만 썼음(호출 1번 ≈ API 환산 $0.2, 실제 청구 아님, 몇 분) →
+# 본 평가 9번이면 열 번 넘게 거의 헛호출. 남기는 예산은 50동작 미만(0.7% 미만)이고 원장에 실제 누른 수가 남음
+MIN_LEFT_FOR_DESIGNER = 50
+
+
 def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log, seed: int = 0,
               base: list[dict] | None = None, probes_first: list[dict] | None = None) -> tuple[list, list, str]:
     """(AI 호출 기록, 라운드 기록, 멈춘 이유). base는 첫 라운드 차터(기본: 체계적 한 바퀴, 시험에서만 바꿈)."""
@@ -94,6 +100,9 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
         left = budget - ex.n_actions
         if left <= 0:
             stopped = "예산 다 씀"
+            break
+        if r > 2 and left < MIN_LEFT_FOR_DESIGNER:
+            stopped = f"예산 다 씀(남은 {left}동작은 탐색 설계관을 다시 부르기엔 적음)"
             break
         out, clog = claude_runner.call("탐색 설계관", DESIGNER_PROMPT, designer_input(ex, rules, r, left, f"CH-A{r}"),
                                        schema, max_turns=2)

@@ -73,7 +73,7 @@ AI 팀이 요청서도 TC도 없이 제품을 스스로 탐색해 결함 후보�
 | `python -m evaluation.sheet2 evaluation/plans/본평가.json` | 본 평가 뒤 **시트 2**: 심은 결함과 안 맞은 신고·v2 신고·규칙 밖 의심·규칙 질문을 같은 질문끼리 묶고, '찾음' 맞춤 중 무작위 5개 점검 | 없음 |
 | `python tools/version_diff.py runs/R024 runs/R028 원본 v2` | **실무용 두 버전 비교**: 같은 씨앗으로 돌린 두 버전의 기록에서 절차가 같은 차터만 단계별로 견주어 '새 버전에서 달라진 동작'만 모양별로 모음(변경 영향 분석·재검증 범위 정하기) | 없음 |
 | `python tools/version_diff.py pin runs/R024_R028_비교.json 2 5 6` | 비교에서 '의도된 변경'으로 확인한 모양 번호를 **동작 고정 시험**(`tools/pinned/test_pin_…py`)으로 만듦. 예: 원본 → v2 고정 시험 4개는 v2에서 통과, 원본에서 실패 | 없음 |
-| `python -m evaluation.freeze check docs/고정/엔진_20261129_6.json` | 잠근 탐색 프로그램이 바뀌지 않았는지 확인(본 평가 시작 때 자동으로도 확인) | 없음 |
+| `python -m evaluation.freeze check docs/고정/엔진_20261129_7.json` | 잠근 탐색 프로그램이 바뀌지 않았는지 확인(본 평가 시작 때 자동으로도 확인) | 없음 |
 | `탐색_실행.bat` 더블클릭 | 한 줄 흐름을 원본·브라우저 보기로 실행 | 없음(찾는 K-01은 이미 확정된 I-001이라 원인 분석을 다시 하지 않음) |
 
 - 결과는 `runs/R001/`에 남습니다: `ledger.json`(실행 원장), `steps.jsonl`(단계 기록), `candidates/C-…/issue.md`(이슈 후보), `repro.py`(재현 스크립트)

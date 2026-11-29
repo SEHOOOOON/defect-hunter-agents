@@ -85,6 +85,22 @@ def test_무작위_걷기는_화면에_꺼져_보이는_동작을_덜_고름():
         assert 0 < cnt["off"][a] < cnt["on"][a] / 4
 
 
+def test_무작위_걷기는_제어_판이_꺼져_있으면_제어_판_동작을_고르지_않음():
+    """D-76: 장비를 고르지 않아 제어 판이 꺼져 있으면 탐색 프로그램이 누르지 않고 넘김 → 고르면 예산만 씀."""
+    import collections
+    base = {"internal": {"multi": False, "gateway_online": True, "unit": "C", "role": "ADMIN", "devices": [], "selected": [], "pending": {}}}
+    cnt = {}
+    for name, active in (("off", False), ("on", True)):
+        st = {**base, "screen": {"card_cls": {}, "panel": {"active": active}}}
+        rnd, seen, c = random.Random(7), collections.Counter(), collections.Counter()
+        for _ in range(2000):
+            c[probes.walk_step(st, rnd, seen, probes.state_sig)["name"]] += 1
+        cnt[name] = c
+    assert all(cnt["off"][a] == 0 for a in probes.PANEL_ACTIONS)
+    assert all(cnt["on"][a] > 0 for a in probes.PANEL_ACTIONS)
+    assert cnt["off"]["select_card"] > cnt["on"]["select_card"]
+
+
 def test_무작위_걷기가_예산_안에서_돌고_고친_판에서_후보_없음():
     out = ROOT / "runs" / "RT-걷기"
     shutil.rmtree(out, ignore_errors=True)

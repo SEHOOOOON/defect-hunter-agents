@@ -1,0 +1,185 @@
+"""탐색 실행 자체 점검(2026-11-29, D-78): 실행 기록만 보고 '예산·시간·AI 호출이 헛되이 쓰인 곳'을 찾습니다.
+
+왜: 본 평가 전날 사람이 기록을 손으로 뜯어보다가 두 가지를 찾았음 —
+  ① 'AI 미호출'의 무작위 누르기가 장비를 고르지 않은 채 제어 버튼을 골라 그 구간의 약 22%를 '실행 오류'로 버림(D-76)
+  ② 'AI 호출'이 남은 예산 2~22동작에도 탐색 설계관을 다시 불러 AI 호출을 거의 헛되이 씀(D-77)
+같은 종류의 문제를 사람이 우연히 찾지 않도록, 실행이 끝날 때마다 이 점검을 돌려 '살펴볼 것'을 띄웁니다.
+
+보는 것(정답·판 내용은 보지 않고 수만 셈):
+  - 구간별(공통 앞부분 / 두 길 비교 / 무작위 누르기 / AI 설계) 동작 수, 설정 동작 비율, 실행 오류 비율과 이유
+  - 아무것도 안 바뀐 동작 비율, 2초 넘게 걸린 동작, 새 창 여는 데 쓴 시간
+  - 같은 절차를 다시 돈 계획 수
+  - AI 라운드마다 쓴 동작 수(적게 쓴 라운드 = 헛호출 의심), 두 길 비교 결과(실행 오류로 판정 못 한 비율)
+  - 예산 대비 실제 누른 수(넘음·남김), AI 호출 실패, 원장의 멈춘 이유
+
+실행: python tools/self_audit.py runs/R047 runs/R028 ...   (폴더마다 ledger.json·steps.jsonl(.gz)·relations.json)
+      python tools/self_audit.py runs/R047 --md 자체점검.md     (마크다운으로도 저장)
+종료 코드: 늘 0(알림용 도구, 실행을 막지 않음). 이 도구는 탐색·채점에 쓰이지 않아 잠금 밖입니다.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import gzip
+import json
+import re
+import sys
+from pathlib import Path
+
+# 살펴볼 것을 띄우는 기준(처음 정한 값, 2026-11-29 실행 기록으로 정함)
+LIMITS = {
+    "phase_error_rate": 0.15,     # 구간의 실행 오류가 15% 넘음(앞부분의 '끊긴 동안 제어 시도'는 일부러 넣은 떠보기라 약 9%)
+    "noop_rate": 0.10,            # 아무것도 안 바뀐 동작이 10% 넘음
+    "small_round": 50,            # AI 라운드가 50동작 미만만 씀(설계관 호출 대비 헛호출 의심)
+    "relation_error_rate": 0.10,  # 두 길 비교 중 실행 오류로 판정 못 한 것이 10% 넘음
+    "overrun_rate": 0.01,         # 예산보다 1% 넘게 더 누름
+    "underrun_rate": 0.02,        # 예산보다 2% 넘게 덜 누름
+    "dup_rate": 0.05,             # 같은 절차를 다시 돈 계획이 5% 넘음
+    "slow_share": 0.10,           # 2초 넘게 걸린 동작에 쓴 시간이 전체의 10% 넘음
+}
+
+
+def phase(cid: str | None) -> str:
+    cid = cid or ""
+    if cid.startswith("CH-W"):
+        return "무작위 누르기"
+    if re.match(r"^(FA\d+-)?CH-A\d", cid) or cid.startswith("FA"):
+        return "AI 설계"
+    if cid.endswith(":A") or cid.endswith(":B"):
+        return "AI 설계" if re.match(r"^(FA\d+-)?CH-A\d", cid) else "두 길 비교"
+    return "공통 앞부분"
+
+
+def _open(p: Path):
+    return gzip.open(p, "rt", encoding="utf-8") if p.suffix == ".gz" else open(p, encoding="utf-8")
+
+
+def audit(run_dir: Path) -> tuple[dict, list[str]]:
+    led = json.loads((run_dir / "ledger.json").read_text(encoding="utf-8"))
+    steps_f = run_dir / "steps.jsonl" if (run_dir / "steps.jsonl").exists() else run_dir / "steps.jsonl.gz"
+    tot, setup, err, noop, slow_n, slow_t = (collections.Counter() for _ in range(6))
+    why = collections.defaultdict(collections.Counter)
+    seqs: dict[str, list] = collections.defaultdict(list)
+    open_t, t_first, t_last, prev_t, prev_cid = 0.0, None, None, None, None
+    if steps_f.exists():
+        with _open(steps_f) as f:
+            for line in f:
+                s = json.loads(line)
+                cid = s.get("charter_id")
+                p = phase(cid)
+                tot[p] += 1
+                if s.get("kind") == "setup":
+                    setup[p] += 1
+                seqs[cid].append((s["action"]["name"], json.dumps(s["action"].get("args"), sort_keys=True)))
+                t = s.get("t")
+                if t is not None:
+                    t_first = t if t_first is None else t_first
+                    t_last = t
+                    if prev_t is not None:
+                        dt = t - prev_t
+                        if cid != prev_cid:
+                            open_t += dt
+                        elif dt > 2.0:
+                            slow_n[p] += 1
+                            slow_t[p] += dt
+                    prev_t, prev_cid = t, cid
+                if not s.get("ok"):
+                    err[p] += 1
+                    why[p][re.sub(r"#[\w-]+|\d+", "…", (s.get("error") or "")[:40])] += 1
+                    continue
+                b, a = s.get("before") or {}, s.get("state") or {}
+                if b and a and b.get("internal") == a.get("internal") and \
+                        (b.get("screen") or {}).get("panel") == (a.get("screen") or {}).get("panel") and \
+                        (b.get("screen") or {}).get("cards") == (a.get("screen") or {}).get("cards") and not s.get("toasts"):
+                    noop[p] += 1
+    rels = json.loads((run_dir / "relations.json").read_text(encoding="utf-8")) if (run_dir / "relations.json").exists() else []
+    rel_res = collections.Counter(r.get("result") for r in rels)
+    fixed = [tuple(v) for k, v in seqs.items() if k and not k.startswith("CH-W")]
+    dup = sum(n - 1 for n in collections.Counter(fixed).values() if n > 1)
+    c = led.get("counts") or {}
+    budget = (led.get("budget") or {}).get("actions") or 0
+    acted = c.get("actions") or 0
+    span = (t_last - t_first) if (t_first is not None and t_last is not None) else 0.0
+    calls = led.get("calls") or []
+    roles = collections.Counter(x.get("role") for x in calls)
+    cost = sum(x.get("total_cost_usd") or 0 for x in calls)
+    small = [r for r in (led.get("rounds") or []) if r.get("source") == "탐색 설계관" and (r.get("actions") or 0) < LIMITS["small_round"]]
+
+    flags = []
+    for p in tot:
+        if tot[p] >= 100 and err[p] / tot[p] > LIMITS["phase_error_rate"]:
+            top = ", ".join(f"{k}({n})" for k, n in why[p].most_common(2))
+            flags.append(f"'{p}' 구간의 실행 오류 {err[p]}/{tot[p]}({err[p] / tot[p]:.0%}) — 예산이 눌리지 않은 동작에 쓰임. 주된 이유: {top}")
+        if tot[p] >= 100 and noop[p] / tot[p] > LIMITS["noop_rate"]:
+            flags.append(f"'{p}' 구간에서 아무것도 안 바뀐 동작 {noop[p]}/{tot[p]}({noop[p] / tot[p]:.0%})")
+    if small:
+        flags.append(f"탐색 설계관 라운드 {len(small)}번이 {LIMITS['small_round']}동작 미만만 씀"
+                     f"({', '.join(str(r.get('actions')) for r in small)}동작) — AI 호출이 거의 헛됨")
+    n_rel = sum(rel_res.values())
+    if n_rel and rel_res.get("실행 오류(판정 안 함)", 0) / n_rel > LIMITS["relation_error_rate"]:
+        flags.append(f"두 길 비교 {n_rel}개 중 {rel_res['실행 오류(판정 안 함)']}개가 실행 오류로 판정 못 함")
+    if budget and acted > budget * (1 + LIMITS["overrun_rate"]):
+        extra = f"(그중 상식 규칙 확인 {c['common_rule_actions']}동작, 'AI 호출'에만 있음 D-43)" if c.get("common_rule_actions") else ""
+        flags.append(f"예산 {budget}보다 {acted - budget}동작 더 누름({(acted - budget) / budget:.1%}){extra} — 방식끼리 비교할 때 실제 누른 수를 나란히")
+    if budget and acted < budget * (1 - LIMITS["underrun_rate"]) and not led.get("counts", {}).get("explore_stopped"):
+        flags.append(f"예산 {budget}보다 {budget - acted}동작 덜 누름({(budget - acted) / budget:.1%}), 멈춘 이유: {led.get('stopped')}")
+    if fixed and dup / len(fixed) > LIMITS["dup_rate"]:
+        flags.append(f"같은 절차를 다시 돈 계획 {dup}/{len(fixed)}")
+    if span and sum(slow_t.values()) / span > LIMITS["slow_share"]:
+        flags.append(f"2초 넘게 걸린 동작에 {sum(slow_t.values()):.0f}초(전체 {span:.0f}초의 {sum(slow_t.values()) / span:.0%})")
+    failed = {k: v for k, v in (c.get("ai_failed") or {}).items() if v}
+    if failed:
+        flags.append(f"AI 호출이 끝내 실패: {failed}")
+    if c.get("explore_stopped"):
+        flags.append(f"탐색이 중간에 멈춤: {c['explore_stopped']}")
+
+    info = {"run_id": led.get("run_id"), "arm": led.get("arm"), "budget": budget, "acted": acted, "seconds": c.get("seconds"),
+            "phases": {p: {"actions": tot[p], "setup": setup[p], "errors": err[p], "noop": noop[p], "slow": slow_n[p],
+                           "slow_s": round(slow_t[p]), "top_errors": why[p].most_common(3)} for p in tot},
+            "window_open_s": round(open_t), "windows": len(seqs), "dup": dup, "relations": dict(rel_res),
+            "calls": dict(roles), "cost_api_equiv": round(cost, 3), "stopped": led.get("stopped")}
+    return info, flags
+
+
+def render(info: dict, flags: list[str]) -> str:
+    arm = {"code_only": "AI 미호출", "ai_team": "AI 호출"}.get(info["arm"], info["arm"])
+    L = [f"## {info['run_id']} ({arm}) — 예산 {info['budget']} · 누름 {info['acted']} · {info['seconds']}초", "",
+         "| 구간 | 동작 | 설정 동작 | 실행 오류 | 아무것도 안 바뀜 | 2초 넘음 |", "|---|---:|---:|---:|---:|---:|"]
+    for p, x in info["phases"].items():
+        a = max(1, x["actions"])
+        L.append(f"| {p} | {x['actions']} | {x['setup']} ({x['setup'] / a:.0%}) | {x['errors']} ({x['errors'] / a:.0%}) | "
+                 f"{x['noop']} ({x['noop'] / a:.0%}) | {x['slow']}번 {x['slow_s']}초 |")
+    L += ["", f"- 계획(새 창) {info['windows']}개, 계획 사이 시간 약 {info['window_open_s']}초(새 창 열기와 그사이 AI 호출 포함) · 같은 절차 다시 돈 계획 {info['dup']}개 · "
+              f"두 길 비교 {info['relations'] or '없음'}",
+          f"- AI 호출 {info['calls'] or '없음'}(API 환산 약 ${info['cost_api_equiv']}, 실제 청구 아님) · 멈춘 이유: {info['stopped']}", ""]
+    L += ["**살펴볼 것**", ""] + ([f"- {f}" for f in flags] or ["- 없음"]) + [""]
+    return "\n".join(L)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="탐색 실행 자체 점검(낭비·이상 신호)")
+    ap.add_argument("runs", nargs="+")
+    ap.add_argument("--md", help="마크다운으로 저장할 파일")
+    a = ap.parse_args(argv)
+    out = ["# 탐색 실행 자체 점검", "", "> `tools/self_audit.py`가 실행 기록의 수만 세어 만듦(정답·판 내용은 안 봄). 기준은 파일 맨 위 LIMITS.", ""]
+    total_flags = 0
+    for r in a.runs:
+        d = Path(r)
+        if not (d / "ledger.json").exists():
+            out.append(f"## {d.name} — 원장 없음(실패한 실행)\n")
+            total_flags += 1
+            continue
+        info, flags = audit(d)
+        total_flags += len(flags)
+        out.append(render(info, flags))
+    out.append(f"살펴볼 것 모두 {total_flags}개")
+    text = "\n".join(out)
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(text)
+    if a.md:
+        Path(a.md).write_text(text + "\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

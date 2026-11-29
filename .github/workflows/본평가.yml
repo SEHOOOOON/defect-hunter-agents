@@ -10,13 +10,13 @@ on:
   workflow_dispatch:          # 버튼(GitHub 웹·휴대폰 앱). 쓰기 권한이 있는 사람만 누를 수 있음
     inputs:
       plan:
-        description: "실행 종류: quick = 빠른 확인('탐색 중 AI 미호출' 1번, 고친 판 v2), smoke = 미리 본 평가(본 평가와 같은 길을 작게, AI 2번), merged = 본 평가(사본 n장, 4n + 6번, 분석 계획 v2)"
+        description: "실행 종류: quick = 빠른 확인('탐색 중 AI 미호출' 1번, 고친 판 v2), smoke = 미리 본 평가(본 평가와 같은 길을 작게, AI 2번), merged = 본 평가(사본 n장, 4n + 6번, 분석 계획 v2), rehearsal = 리허설(봉인 안 쓰는 연습 사본 2장 + 고친 판, 7,000동작 8번, 채점은 이 컴퓨터에서)"
         type: choice
-        options: [quick, smoke, merged]
+        options: [quick, smoke, merged, rehearsal]
         default: quick
         required: true
   schedule:
-    - cron: "0 18 29 11 *"    # 한 번만: 2026-11-30 03:00(한국) 본 평가(merged). 끝나면 이 두 줄을 지움
+    - cron: "0 18 29 11 *"    # 한 번만: 2026-11-30 03:00(한국) 리허설(rehearsal, D-80: 본 평가는 미룸). 끝나면 이 두 줄을 지움
 
 permissions:
   contents: read              # 기본은 읽기만. 결과를 results 가지에 올리는 채점 단계만 쓰기(아래)
@@ -42,7 +42,7 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.332
       - name: 비밀값이 비어 있지 않은지(본 평가·미리 본 평가만, 값은 안 보임 — 비어 있으면 몇 시간 돌기 전에 멈춤)
         env:
-          PLAN: ${{ github.event_name == 'schedule' && 'merged' || inputs.plan }}
+          PLAN: ${{ github.event_name == 'schedule' && 'rehearsal' || inputs.plan }}
           T1: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           T2: ${{ secrets.SEALED_REPO_TOKEN }}
         run: |
@@ -65,11 +65,11 @@ jobs:
       - id: mk
         name: 실행 목록 만들기(예약으로 시작하면 본 평가)
         env:
-          PLAN: ${{ github.event_name == 'schedule' && 'merged' || inputs.plan }}
+          PLAN: ${{ github.event_name == 'schedule' && 'rehearsal' || inputs.plan }}
         run: python -m evaluation.cloud matrix "$PLAN" >> "$GITHUB_OUTPUT"
       - name: 지문 찍기(손으로 잠그지 않고, 이 순간 코드의 지문을 결과와 함께 보관 — 계획 10절)
         env:
-          PLAN: ${{ github.event_name == 'schedule' && 'merged' || inputs.plan }}
+          PLAN: ${{ github.event_name == 'schedule' && 'rehearsal' || inputs.plan }}
         run: |
           python -m evaluation.freeze write evaluation/results/지문_클라우드.json --part all
           echo "{\"commit\": \"${GITHUB_SHA}\", \"plan\": \"${PLAN}\", \"event\": \"${{ github.event_name }}\"}" > evaluation/results/커밋_클라우드.json
@@ -162,7 +162,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: defect-hunter-agents }
       - name: 정답 저장소(채점 단계만, 읽기 전용 열쇠)
-        if: needs.prepare.outputs.kind != 'quick'
+        if: needs.prepare.outputs.kind == 'smoke' || needs.prepare.outputs.kind == 'merged'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/defect-hunter-sealed
@@ -182,6 +182,10 @@ jobs:
         env: { PYTHONIOENCODING: utf-8 }
         run: |
           python -m evaluation.cloud collect _dl "${{ needs.prepare.outputs.kind }}"
+          # 자체 점검(D-78): 실행 기록의 수만 세어 낭비·이상 신호를 띄움(정답은 안 봄, 알림용이라 실패해도 계속)
+          mkdir -p docs/점검 && python tools/self_audit.py $(ls -d runs/*/) --md docs/점검/자체점검_클라우드.md || true
+          # 리허설(D-80)은 연습 사본의 '결함 하나 되돌린 판'이 이 컴퓨터에만 있어 채점은 아침에 이 컴퓨터에서 함
+          if [ "${{ needs.prepare.outputs.kind }}" = rehearsal ]; then exit 0; fi
           python -m evaluation.report evaluation/plans/클라우드.json $([ "${{ needs.prepare.outputs.kind }}" != quick ] && echo --with-tc)
           python tools/final_report.py evaluation/plans/클라우드.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -194,6 +198,8 @@ jobs:
             defect-hunter-agents/evaluation/plans/클라우드.json
             defect-hunter-agents/docs/결과_보고서.md
             defect-hunter-agents/docs/결과_보고서.json
+            defect-hunter-agents/docs/점검/자체점검_클라우드.md
       - name: results 가지에 결과 문서만 올림(휴대폰에서 바로 보기)
+        if: needs.prepare.outputs.kind != 'rehearsal'
         working-directory: defect-hunter-agents
         run: python -m evaluation.cloud publish "${{ github.run_id }}"

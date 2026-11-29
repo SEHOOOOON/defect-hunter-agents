@@ -3,7 +3,8 @@
 컴퓨터를 켜 두지 않아도 되도록, 일(실행) 하나하나를 GitHub의 따로 도는 기계에서 돌리고 채점 단계가 모읍니다.
 
 - `matrix <quick|merged>`   : 실행 목록을 만들어 GitHub 출력 두 줄(matrix=…, ai_matrix=…)로 찍음. 계획 파일 evaluation/plans/클라우드.json도 씀.
-                              quick = 빠른 확인(고친 판 v2에 '탐색 중 AI 미호출' 1번), merged = 본 평가(사본 n장, 4n + 6번)
+                              quick = 빠른 확인(고친 판 v2에 '탐색 중 AI 미호출' 1번), merged = 본 평가(사본 n장, 4n + 6번),
+                              rehearsal = 리허설(봉인 안 쓰는 연습 사본 2장 + 고친 판, 7,000동작 8번, D-80)
 - `check <실행 폴더>`         : 일 하나가 끝난 뒤 실패 규칙(분석 계획 v2 4절)으로 보고, 실패면 종료 코드 1(GitHub의 '실패한 일 다시 돌리기'가 그 일만 다시 돌림)
 - `collect <내려받은 폴더> <quick|merged>` : 일마다 내려받은 기록(run-<일>)을 runs/<일>로 옮기고 계획 파일에 '끝남'·'실패'를 적음.
                               공개 저장소의 사본 판 경로(boards/…)는 채점용 봉인 경로(p3-sealed/targets/…)로 바꿈
@@ -50,7 +51,19 @@ def jobs_for(kind: str) -> list[dict]:
                 continue
             out.append({**j, "budget": 7000 if j["arm"] == "ai_team" else 1000})
         return out
-    raise SystemExit(f"실행 종류는 quick, smoke 또는 merged: {kind}")
+    if kind == "rehearsal":
+        # 리허설(2026-11-29 22시 사용자 결정, D-80): 봉인한 시험 문제는 한 번 쓰면 끝이라 본 평가를 미루고, 봉인 안 쓰는
+        # 연습 사본 2장(결함 10개·2개)과 고친 판 v2에 본 평가와 같은 방식·규모(7,000동작)로 돌려 자체 점검(낭비·이상 신호)을 봄.
+        # 'AI 미호출' 5번(큰 연습 사본은 씨앗 3개로 다수결까지), 'AI 호출' 3번. 채점은 '결함 하나 되돌린 판'이 있는 이 컴퓨터에서
+        rows = [("K", "code_only", "MP-01", 1), ("K", "code_only", "MP-01", 2), ("K", "code_only", "MP-01", 3),
+                ("K", "code_only", "MP-02", 1), ("K", "code_only", "clean", 1),
+                ("A", "ai_team", "MP-01", 1), ("A", "ai_team", "MP-02", 1), ("A", "ai_team", "clean", 1)]
+        return [{"job": f"{p}-{g}-{s}", "group": g, "arm": arm, "budget": 7000, "seed": s, "run_id": None, "status": "대기",
+                 "target": "clean" if g == "clean" else f"{PRACTICE}/{g}/virtual-controller.html"} for p, arm, g, s in rows]
+    raise SystemExit(f"실행 종류는 quick, smoke, merged 또는 rehearsal: {kind}")
+
+
+PRACTICE = "evaluation/practice_merged"  # 봉인 밖 연습 사본(리허설용)
 
 
 def _compact(x) -> str:
