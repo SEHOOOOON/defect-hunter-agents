@@ -1,0 +1,109 @@
+{
+ "made": "2026-11-29T08:16:53+00:00",
+ "kind": "cloud-smoke",
+ "ai_cap_usd": null,
+ "jobs": [
+  {
+   "job": "A-MN-01-1",
+   "group": "MN-01",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  },
+  {
+   "job": "K-MN-01-1",
+   "group": "MN-01",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 1000,
+   "seed": 1,
+   "run_id": "K-MN-01-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 1000,
+    "confirmed": 31,
+    "exec_errors": 88,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MN-02-1",
+   "group": "MN-02",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-02/virtual-controller.html",
+   "budget": 1000,
+   "seed": 1,
+   "run_id": "K-MN-02-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 1000,
+    "confirmed": 3,
+    "exec_errors": 88,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MN-03-1",
+   "group": "MN-03",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-03/virtual-controller.html",
+   "budget": 1000,
+   "seed": 1,
+   "run_id": "K-MN-03-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 1000,
+    "confirmed": 0,
+    "exec_errors": 88,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "A-MH-01-1",
+   "group": "MH-01",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MH-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  },
+  {
+   "job": "K-MH-01-1",
+   "group": "MH-01",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MH-01/virtual-controller.html",
+   "budget": 1000,
+   "seed": 1,
+   "run_id": "K-MH-01-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 1000,
+    "confirmed": 0,
+    "exec_errors": 88,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-clean-1",
+   "group": "clean",
+   "arm": "code_only",
+   "target": "clean",
+   "budget": 1000,
+   "seed": 1,
+   "run_id": "K-clean-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 1000,
+    "confirmed": 0,
+    "exec_errors": 88,
+    "cost_usd": 0
+   }
+  }
+ ]
+}
