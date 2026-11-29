@@ -53,7 +53,9 @@ jobs:
           # 2026-11-29 미리 본 평가가 찾음: API 키(sk-ant-api…)를 넣으면 Claude Code가 무시해 '로그인 안 됨'. API 키는 요금이 나가서 쓰지 않음
           case "$T1" in sk-ant-oat*) echo "구독 토큰 모양 맞음(sk-ant-oat…)";; *) echo "구독 토큰 모양이 아님 — 'claude setup-token'이 준 sk-ant-oat…로 시작하는 값을 넣으세요(API 키 sk-ant-api…는 쓰지 않음)"; ok=1;; esac
           # 정답 저장소를 이 열쇠로 실제로 열 수 있는지(세분화 토큰은 기본이 '공개 저장소만'이라 비공개를 골라야 함)
-          if git ls-remote "https://x-access-token:${T2}@github.com/${{ github.repository_owner }}/defect-hunter-sealed" > /dev/null 2>&1; then
+          # git ls-remote는 내려받기 단계가 깔아 둔 공개 저장소용 인증이 먼저 쓰여 잘못 '못 엶'이 나왔음 → API에 이 열쇠만으로 물음
+          code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${T2}" "https://api.github.com/repos/${{ github.repository_owner }}/defect-hunter-sealed")
+          if [ "$code" = "200" ]; then
             echo "정답 저장소 열림"
           else
             echo "정답 저장소를 열 수 없음 — 열쇠의 Repository access에 defect-hunter-sealed, Contents 읽기 권한이 있는지 확인"; ok=1

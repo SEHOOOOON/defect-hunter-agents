@@ -75,3 +75,28 @@ def test_실행_보고서는_재현_스크립트_없는_신고도_씀(tmp_path):
     (tmp_path / "ledger.json").write_text(json.dumps(led, ensure_ascii=False), encoding="utf-8")
     html = report_run.write(tmp_path).read_text(encoding="utf-8")
     assert "S-1" in html and "-/2" in html and "2/2" in html
+
+
+def test_시트2_눈가림은_방식을_가리고_답을_풀어_씀(monkeypatch, tmp_path):
+    """D-72: 시트 2 화면에는 방식·실행 번호·이슈 번호가 없고, 질문 번호로 적은 답을 대응표로 풀어 결과표가 읽는 꼴로 씀."""
+    import json
+    import yaml
+    from evaluation import sheet2
+    c = {"ask": [{"kind": "신고", "rule": "R-X", "key": "k", "items": [
+        {"arm": "탐색 중 AI 호출", "run": "A-MN-01-1", "variant": "MN-01", "issue": "C-A-MN-01-1-003", "title": "R-X 위반: 장비 1번"},
+        {"arm": "탐색 중 AI 미호출", "run": "K-MN-01-2", "variant": "MN-01", "issue": "C-K-MN-01-2-001", "title": "R-X 위반: 장비 1번"}]}],
+         "matched_total": 1, "sample": [{"arm": "탐색 중 AI 미호출", "run": "K-MN-02-1", "variant": "MN-02", "issue": "C-K-1",
+                                          "defect": "EV-09-b", "title": "R-Y 위반"}]}
+    md = sheet2.render(c, "본평가.json")
+    assert "A-MN-01-1" not in md and "K-MN" not in md and "탐색 중 AI 호출이" not in md and "| 탐색 중" not in md
+    monkeypatch.setattr(sheet2, "ROOT", tmp_path)
+    (tmp_path / "docs" / "점검").mkdir(parents=True)
+    (tmp_path / "evaluation" / "results").mkdir(parents=True)
+    (tmp_path / "docs" / "점검" / "시트2_본평가_대응표.json").write_text(json.dumps({**c, "ask": sheet2.ordered(c)}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "evaluation" / "results" / "사람_판정_눈가림.yaml").write_text("1: {판정: 진짜 결함, 묶음: 표시}\n", encoding="utf-8")
+    (tmp_path / "evaluation" / "results" / "표본_점검_눈가림.yaml").write_text("1: 맞음\n", encoding="utf-8")
+    sheet2.unblind(tmp_path / "본평가.json")
+    human = yaml.safe_load((tmp_path / "evaluation" / "results" / "사람_판정.yaml").read_text(encoding="utf-8"))
+    assert human["A-MN-01-1"]["C-A-MN-01-1-003"]["판정"] == "진짜 결함" and "K-MN-01-2" in human
+    smp = yaml.safe_load((tmp_path / "evaluation" / "results" / "표본_점검.yaml").read_text(encoding="utf-8"))
+    assert smp == {"K-MN-02-1/C-K-1": "맞음"}
