@@ -1,0 +1,326 @@
+{
+ "made": "2026-11-30T00:06:15+00:00",
+ "kind": "cloud-merged",
+ "ai_cap_usd": null,
+ "jobs": [
+  {
+   "job": "A-MN-01-1",
+   "group": "MN-01",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-MN-01-1",
+   "status": "실패",
+   "fail_reason": "AI 호출 실패: 탐색 설계관 1번, 의미 판정관 2번, 의미 판정관(기준 밖 검토) 1번",
+   "summary": {
+    "actions": 6805,
+    "confirmed": 42,
+    "exec_errors": 210,
+    "cost_usd": 0.739
+   }
+  },
+  {
+   "job": "K-MN-01-1",
+   "group": "MN-01",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-MN-01-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 50,
+    "exec_errors": 235,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "A-MN-02-1",
+   "group": "MN-02",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-02/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-MN-02-1",
+   "status": "실패",
+   "fail_reason": "AI 호출 실패: 탐색 설계관 1번, 의미 판정관 1번, 의미 판정관(기준 밖 검토) 1번",
+   "summary": {
+    "actions": 6312,
+    "confirmed": 5,
+    "exec_errors": 223,
+    "cost_usd": 0.415
+   }
+  },
+  {
+   "job": "K-MN-02-1",
+   "group": "MN-02",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-02/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-MN-02-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 5,
+    "exec_errors": 228,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "A-MN-03-1",
+   "group": "MN-03",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-03/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  },
+  {
+   "job": "K-MN-03-1",
+   "group": "MN-03",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-03/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-MN-03-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 0,
+    "exec_errors": 240,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "A-MH-01-1",
+   "group": "MH-01",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MH-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  },
+  {
+   "job": "K-MH-01-1",
+   "group": "MH-01",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MH-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-MH-01-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 4,
+    "exec_errors": 240,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "A-clean-1",
+   "group": "clean",
+   "arm": "ai_team",
+   "target": "clean",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  },
+  {
+   "job": "K-clean-1",
+   "group": "clean",
+   "arm": "code_only",
+   "target": "clean",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-clean-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 0,
+    "exec_errors": 240,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MN-01-2",
+   "group": "MN-01",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": "K-MN-01-2",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 52,
+    "exec_errors": 236,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MN-02-2",
+   "group": "MN-02",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-02/virtual-controller.html",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": "K-MN-02-2",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 5,
+    "exec_errors": 243,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MN-03-2",
+   "group": "MN-03",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-03/virtual-controller.html",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": "K-MN-03-2",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 0,
+    "exec_errors": 249,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MH-01-2",
+   "group": "MH-01",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MH-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": "K-MH-01-2",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 4,
+    "exec_errors": 249,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MN-01-3",
+   "group": "MN-01",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 3,
+   "run_id": "K-MN-01-3",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 48,
+    "exec_errors": 240,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MN-02-3",
+   "group": "MN-02",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-02/virtual-controller.html",
+   "budget": 7000,
+   "seed": 3,
+   "run_id": "K-MN-02-3",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 5,
+    "exec_errors": 237,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MN-03-3",
+   "group": "MN-03",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-03/virtual-controller.html",
+   "budget": 7000,
+   "seed": 3,
+   "run_id": "K-MN-03-3",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 0,
+    "exec_errors": 236,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-MH-01-3",
+   "group": "MH-01",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MH-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 3,
+   "run_id": "K-MH-01-3",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 4,
+    "exec_errors": 236,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "A-MN-01-2",
+   "group": "MN-01",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  },
+  {
+   "job": "A-MH-01-2",
+   "group": "MH-01",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MH-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  },
+  {
+   "job": "A-MN-01-3",
+   "group": "MN-01",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 3,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  },
+  {
+   "job": "A-MH-01-3",
+   "group": "MH-01",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MH-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 3,
+   "run_id": null,
+   "status": "실패",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  }
+ ]
+}
