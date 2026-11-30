@@ -1,5 +1,5 @@
 {
- "made": "2026-11-30T00:06:15+00:00",
+ "made": "2026-11-30T01:47:34+00:00",
  "kind": "cloud-merged",
  "ai_cap_usd": null,
  "jobs": [
@@ -11,13 +11,12 @@
    "budget": 7000,
    "seed": 1,
    "run_id": "A-MN-01-1",
-   "status": "실패",
-   "fail_reason": "AI 호출 실패: 탐색 설계관 1번, 의미 판정관 2번, 의미 판정관(기준 밖 검토) 1번",
+   "status": "끝남",
    "summary": {
-    "actions": 6805,
-    "confirmed": 42,
-    "exec_errors": 210,
-    "cost_usd": 0.739
+    "actions": 7076,
+    "confirmed": 49,
+    "exec_errors": 230,
+    "cost_usd": 2.276
    }
   },
   {
@@ -44,13 +43,12 @@
    "budget": 7000,
    "seed": 1,
    "run_id": "A-MN-02-1",
-   "status": "실패",
-   "fail_reason": "AI 호출 실패: 탐색 설계관 1번, 의미 판정관 1번, 의미 판정관(기준 밖 검토) 1번",
+   "status": "끝남",
    "summary": {
-    "actions": 6312,
-    "confirmed": 5,
-    "exec_errors": 223,
-    "cost_usd": 0.415
+    "actions": 7114,
+    "confirmed": 7,
+    "exec_errors": 227,
+    "cost_usd": 1.798
    }
   },
   {
@@ -76,9 +74,14 @@
    "target": "p3-sealed/targets/MN-03/virtual-controller.html",
    "budget": 7000,
    "seed": 1,
-   "run_id": null,
-   "status": "실패",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "run_id": "A-MN-03-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7092,
+    "confirmed": 1,
+    "exec_errors": 219,
+    "cost_usd": 2.061
+   }
   },
   {
    "job": "K-MN-03-1",
@@ -103,9 +106,14 @@
    "target": "p3-sealed/targets/MH-01/virtual-controller.html",
    "budget": 7000,
    "seed": 1,
-   "run_id": null,
-   "status": "실패",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "run_id": "A-MH-01-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7099,
+    "confirmed": 4,
+    "exec_errors": 223,
+    "cost_usd": 2.167
+   }
   },
   {
    "job": "K-MH-01-1",
@@ -130,9 +138,14 @@
    "target": "clean",
    "budget": 7000,
    "seed": 1,
-   "run_id": null,
-   "status": "실패",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "run_id": "A-clean-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7111,
+    "confirmed": 0,
+    "exec_errors": 215,
+    "cost_usd": 1.79
+   }
   },
   {
    "job": "K-clean-1",
@@ -285,9 +298,15 @@
    "target": "p3-sealed/targets/MN-01/virtual-controller.html",
    "budget": 7000,
    "seed": 2,
-   "run_id": null,
+   "run_id": "A-MN-01-2",
    "status": "실패",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "fail_reason": "AI 호출 실패: 탐색 설계관 1번, 의미 판정관 2번, 의미 판정관(기준 밖 검토) 1번",
+   "summary": {
+    "actions": 5660,
+    "confirmed": 43,
+    "exec_errors": 206,
+    "cost_usd": 0.243
+   }
   },
   {
    "job": "A-MH-01-2",
@@ -296,9 +315,15 @@
    "target": "p3-sealed/targets/MH-01/virtual-controller.html",
    "budget": 7000,
    "seed": 2,
-   "run_id": null,
+   "run_id": "A-MH-01-2",
    "status": "실패",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "fail_reason": "AI 호출 실패: 탐색 설계관 1번, 의미 판정관 1번, 의미 판정관(기준 밖 검토) 1번",
+   "summary": {
+    "actions": 5019,
+    "confirmed": 3,
+    "exec_errors": 205,
+    "cost_usd": 0
+   }
   },
   {
    "job": "A-MN-01-3",
