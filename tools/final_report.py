@@ -103,6 +103,72 @@ def build(plan: Path, more: list[Path]) -> dict:
     return out
 
 
+TIME_FILE = ROOT / "evaluation" / "results" / "이슈확인표_시간.yaml"   # {시작: "HH:MM", 끝: "HH:MM"} — 사용자가 적음
+
+
+def criteria(plan: Path, more: list[Path]) -> dict:
+    """실무 합격 기준(docs/고정/실무_합격기준.md, 결과 전에 고정, D-83) 판정. 잰 값이 없으면 '아직'."""
+    import datetime as _dt
+    import yaml
+    res = report.build(plan, True, more)   # 고정 TC 7개 기준선이 필요(TC가 놓친 결함)
+    arms, allk = res["arms"], res["defects_all"]
+    den = [k for k, d in allk.items() if d.get("observable", True)]
+    code, ai, tc = arms.get("code_only"), arms.get("ai_team"), arms.get("baseline_tc")
+    found = lambda a, k: bool(a and k[0] in a["ran"] and a["defects"].get(k, {}).get("found_by"))
+    out = {}
+    # ① TC가 놓친 P1 기준 결함 중 두 방식 중 하나라도 다수결로 찾은 비율(AI 1번뿐인 사본은 AI 미호출만 셈)
+    if tc:
+        missed = [k for k in den if allk[k].get("layer") == "1층" and k[0] in tc["ran"] and not found(tc, k)]
+        got = [k for k in missed if found(code, k) or (ai and ai["tries"].get(k[0], 0) >= 3 and found(ai, k))]
+        out["찾기"] = {"값": f"{len(got)}/{len(missed)}", "비율": round(len(got) / len(missed), 3) if missed else None, "선": 0.70}
+    # ② 고친 판 잘못된 신고 0건 + 신고 정확도(사람 판정 뒤) 80%
+    human = yaml.safe_load(report.HUMAN.read_text(encoding="utf-8")) if report.HUMAN.exists() else None
+    fa = sum(c["false_alarms"] for a in arms.values() for c in a.get("clean_fa", []))
+    rows = [r for a in (code, ai) if a for r in a["rows"] if not r["status"].startswith("알려진") and r.get("kind") != "outside"]
+    ok = sum(1 for r in rows if r["status"] in ("찾음", "중복"))
+    real = sum(1 for r in rows if r["status"] not in ("찾음", "중복") and human and
+               ((human.get(r["run"]) or {}).get(r.get("issue")) or {}).get("판정") == "진짜 결함")
+    out["헛경보"] = {"고친 판 잘못된 신고": fa, "정확도": round((ok + real) / len(rows), 3) if rows else None,
+                   "사람 판정": "사람 판정 반영" if human else "사람 판정 전 값", "선": "0건·0.80"}
+    # ③ 이슈 확인표 한 건에 걸린 시간(평균, 분)
+    t = yaml.safe_load(TIME_FILE.read_text(encoding="utf-8")) if TIME_FILE.exists() else None
+    n_q = sum(len(v) for v in (human or {}).values())
+    if t and t.get("시작") and t.get("끝") and n_q:
+        mins = (_dt.datetime.strptime(str(t["끝"]), "%H:%M") - _dt.datetime.strptime(str(t["시작"]), "%H:%M")).seconds / 60
+        out["사람 부담"] = {"한 건 평균(분)": round(mins / n_q, 2), "이슈 수": n_q, "선": 3.0}
+    # ④ AI 가치: 같은 조건 비교(두 방식 모두 3번 돌린 사본)에서 AI 호출이 20% 이상 더 찾음
+    if ai and code:
+        same = {v for v in ai["ran"] if ai["tries"].get(v, 0) >= 3 and code["tries"].get(v, 0) >= 3}
+        ks = [k for k in den if k[0] in same]
+        out["AI 가치"] = {"AI 호출": sum(found(ai, k) for k in ks), "AI 미호출": sum(found(code, k) for k in ks), "사본": sorted(same), "선": 1.2}
+    return out
+
+
+def criteria_lines(c: dict) -> list[str]:
+    mark = lambda ok: "✅ 넘음" if ok else "❌ 못 넘음"
+    L = ["## 실무 합격 기준 판정(`docs/고정/실무_합격기준.md`, 결과 전에 고정)", "",
+         "| 기준 | 합격선 | 잰 값 | 판정 |", "|---|---|---|---|"]
+    f = c.get("찾기")
+    L.append(f"| ① TC가 놓친 P1 기준 결함을 찾음 | 70% 이상 | {f['값']} ({100 * f['비율']:.0f}%) | {mark(f['비율'] >= f['선'])} |" if f and f["비율"] is not None
+             else "| ① TC가 놓친 P1 기준 결함을 찾음 | 70% 이상 | 아직(TC 기준선 없음) | - |")
+    h = c["헛경보"]
+    acc_ok = h["정확도"] is not None and h["정확도"] >= 0.80
+    acc_txt = "-" if h["정확도"] is None else f"{100 * h['정확도']:.0f}%"
+    L.append(f"| ② 고친 판 잘못된 신고 · 신고 정확도 | 0건 · 80% 이상 | {h['고친 판 잘못된 신고']}건 · {acc_txt}({h['사람 판정']}) | "
+             f"{mark(h['고친 판 잘못된 신고'] == 0 and acc_ok)} |")
+    p = c.get("사람 부담")
+    L.append(f"| ③ 이슈 하나 확인 시간(평균) | 3분 이내 | {p['한 건 평균(분)']}분({p['이슈 수']}건) | {mark(p['한 건 평균(분)'] <= p['선'])} |" if p
+             else "| ③ 이슈 하나 확인 시간(평균) | 3분 이내 | 아직(이슈 확인표 시간 기록 전) | - |")
+    whole = all([f and f["비율"] is not None and f["비율"] >= 0.70, h["고친 판 잘못된 신고"] == 0 and acc_ok, p and p["한 건 평균(분)"] <= 3.0])
+    a = c.get("AI 가치")
+    if a:
+        ok4 = (a["AI 호출"] >= a["AI 미호출"] * a["선"]) if a["AI 미호출"] > 0 else a["AI 호출"] > 0
+        L.append(f"| ④ AI 가치(따로): 같은 조건 비교에서 20% 이상 더 찾음 | 1.2배 | AI 호출 {a['AI 호출']} · AI 미호출 {a['AI 미호출']}"
+                 f"({', '.join(a['사본']) or '같은 조건 사본 없음'}) | {mark(ok4) if a['사본'] else '-'} |")
+    L += ["", f"- **실무 합격(①②③ 모두)**: {'✅ 합격' if whole else '❌ 아직 아님(위 표의 ❌·아직 칸)'}. ④는 따로 판정하며, 못 넘으면 'AI 없이도 충분'을 결과로 적습니다.", ""]
+    return L
+
+
 def render(b: dict, plan_name: str) -> str:
     an = report.ARM
     L = ["# 결과 보고서 — 자율 결함 탐색팀 본 평가", "",
@@ -156,8 +222,16 @@ def main(argv=None) -> int:
     args = argv or sys.argv[1:]
     plan, more = _plans(args)
     b = build(plan, more)
+    try:
+        b["criteria"] = criteria(plan, more)
+        crit = criteria_lines(b["criteria"])
+    except Exception as e:  # noqa: BLE001 — 판정 실패가 보고서 전체를 막지 않게
+        crit = ["## 실무 합격 기준 판정", "", f"- 판정을 만들지 못함: {type(e).__name__}: {e}", ""]
+    text = render(b, plan.name)
+    i = text.find("## 1. ")
+    text = text[:i] + "\n".join(crit) + "\n" + text[i:] if i >= 0 else text + "\n".join(crit)
     out = ROOT / "docs" / "결과_보고서.md"
-    out.write_text(render(b, plan.name), encoding="utf-8")
+    out.write_text(text, encoding="utf-8")
     out.with_suffix(".json").write_text(json.dumps(b, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"결과 보고서 → {out.relative_to(ROOT)}")
     return 0
