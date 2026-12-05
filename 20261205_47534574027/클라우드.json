@@ -1,5 +1,5 @@
 {
- "made": "2026-12-05T15:11:34+00:00",
+ "made": "2026-12-05T16:31:04+00:00",
  "kind": "cloud-rehearsal",
  "ai_cap_usd": null,
  "jobs": [
@@ -9,10 +9,15 @@
    "arm": "code_only",
    "budget": 7000,
    "seed": 1,
-   "run_id": null,
-   "status": "실패",
+   "run_id": "K-clean-1",
+   "status": "끝남",
    "target": "clean",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "summary": {
+    "actions": 7000,
+    "confirmed": 2,
+    "exec_errors": 226,
+    "cost_usd": 0
+   }
   },
   {
    "job": "K-clean-2",
@@ -20,10 +25,15 @@
    "arm": "code_only",
    "budget": 7000,
    "seed": 2,
-   "run_id": null,
-   "status": "실패",
+   "run_id": "K-clean-2",
+   "status": "끝남",
    "target": "clean",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "summary": {
+    "actions": 7000,
+    "confirmed": 4,
+    "exec_errors": 219,
+    "cost_usd": 0
+   }
   },
   {
    "job": "K-clean-3",
@@ -31,10 +41,15 @@
    "arm": "code_only",
    "budget": 7000,
    "seed": 3,
-   "run_id": null,
-   "status": "실패",
+   "run_id": "K-clean-3",
+   "status": "끝남",
    "target": "clean",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "summary": {
+    "actions": 7000,
+    "confirmed": 1,
+    "exec_errors": 223,
+    "cost_usd": 0
+   }
   },
   {
    "job": "A-MP-01-1",
@@ -42,10 +57,16 @@
    "arm": "ai_team",
    "budget": 7000,
    "seed": 1,
-   "run_id": null,
+   "run_id": "A-MP-01-1",
    "status": "실패",
    "target": "evaluation/practice_merged_v2/MP-01/virtual-controller.html",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "fail_reason": "AI 호출 실패: 규칙 밖 탐색관 18번, 의미 판정관 2번, 의미 판정관(기준 밖 검토) 1번(구독 한도)",
+   "summary": {
+    "actions": 6266,
+    "confirmed": 31,
+    "exec_errors": 154,
+    "cost_usd": 6.673
+   }
   },
   {
    "job": "A-MP-02-1",
@@ -53,10 +74,16 @@
    "arm": "ai_team",
    "budget": 7000,
    "seed": 1,
-   "run_id": null,
+   "run_id": "A-MP-02-1",
    "status": "실패",
    "target": "evaluation/practice_merged_v2/MP-02/virtual-controller.html",
-   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+   "fail_reason": "AI 호출 실패: 규칙 밖 탐색관 19번, 의미 판정관 3번, 의미 판정관(기준 밖 검토) 1번(구독 한도)",
+   "summary": {
+    "actions": 6170,
+    "confirmed": 16,
+    "exec_errors": 112,
+    "cost_usd": 7.358
+   }
   },
   {
    "job": "A-clean-1",
