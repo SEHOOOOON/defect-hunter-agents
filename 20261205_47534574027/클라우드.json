@@ -1,5 +1,5 @@
 {
- "made": "2026-12-05T16:31:04+00:00",
+ "made": "2026-12-05T21:17:57+00:00",
  "kind": "cloud-rehearsal",
  "ai_cap_usd": null,
  "jobs": [
@@ -60,12 +60,12 @@
    "run_id": "A-MP-01-1",
    "status": "실패",
    "target": "evaluation/practice_merged_v2/MP-01/virtual-controller.html",
-   "fail_reason": "AI 호출 실패: 규칙 밖 탐색관 18번, 의미 판정관 2번, 의미 판정관(기준 밖 검토) 1번(구독 한도)",
+   "fail_reason": "AI 호출 실패: 의미 판정관 3번, 의미 판정관(기준 밖 검토) 1번, 규칙 밖 탐색관 1번(구독 한도)",
    "summary": {
-    "actions": 6266,
-    "confirmed": 31,
-    "exec_errors": 154,
-    "cost_usd": 6.673
+    "actions": 7105,
+    "confirmed": 34,
+    "exec_errors": 120,
+    "cost_usd": 8.633
    }
   },
   {
@@ -77,12 +77,12 @@
    "run_id": "A-MP-02-1",
    "status": "실패",
    "target": "evaluation/practice_merged_v2/MP-02/virtual-controller.html",
-   "fail_reason": "AI 호출 실패: 규칙 밖 탐색관 19번, 의미 판정관 3번, 의미 판정관(기준 밖 검토) 1번(구독 한도)",
+   "fail_reason": "AI 호출 실패: 의미 판정관 3번, 의미 판정관(기준 밖 검토) 1번, 규칙 밖 탐색관 1번(구독 한도)",
    "summary": {
-    "actions": 6170,
-    "confirmed": 16,
-    "exec_errors": 112,
-    "cost_usd": 7.358
+    "actions": 7091,
+    "confirmed": 7,
+    "exec_errors": 137,
+    "cost_usd": 9.312
    }
   },
   {
