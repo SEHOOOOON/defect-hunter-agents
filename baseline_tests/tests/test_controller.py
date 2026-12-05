@@ -584,6 +584,10 @@ def test_tc_int_002_multi_select_batch_control(page: Page):
     batch_log = page.locator(".qa-log-text").filter(has_text="제어 적용").first
     expect(batch_log).to_be_visible()
 
+    # [P3 v2 맞춤, 2026-12-02 사용자 결정 U-11] v2는 명령이 0.3~1.5초 뒤 반영(처리 중) → 처리가 끝날 때까지 기다림만 더함.
+    # 확인 내용·기대값은 그대로. v1 판에는 처리 중이 없어(window.__v2 없음) 바로 넘어감
+    page.wait_for_function("() => !window.__v2 || window.__v2.processing.size === 0", timeout=5000)
+
     # window.__vccs.devices 내부 상태 최종 검증 (1, 2, 3번 기기 mode = HEAT)
     for device_id in [1, 2, 3]:
         device_mode = page.evaluate(

@@ -33,6 +33,38 @@ def _title(run_id: str, cid: str) -> str:
     return ""
 
 
+# 이슈 파일에서 '한 일·기대·실제·재현'을 뽑아 쉬운 말로(2026-12-02, 보완: 합격 기준 ③을 확인표만 보고 혼자 판정한 시간으로 재기 위해)
+WORDS = {"fanSpeed": "풍량", "setTemp": "설정 온도", "`status`": "전원", "`mode`": "모드", "`setTemp`": "설정 온도", "`fanSpeed`": "풍량", "`locked`": "잠금",
+         "OPERATION": "켜짐", "STOP": "꺼짐", "HIGH": "강풍", "MED": "중풍", "LOW": "약풍", "COOL": "냉방", "HEAT": "난방",
+         "FAN": "송풍", "DRY": "제습", "True": "잠김", "False": "잠금 해제"}
+
+
+def _plain(t: str) -> str:
+    for k, v in WORDS.items():
+        t = re.sub(rf"(?<![A-Za-z_]){re.escape(k)}(?![A-Za-z_])", v, t)
+    for a, b in (("전원가 ", "전원이 "), ("풍량가 ", "풍량이 "), ("잠금가 ", "잠금이 ")):   # 받침 있는 말 뒤 조사
+        t = t.replace(a, b)
+    return t.replace("**", "")
+
+
+def explain(run_id: str, cid: str, max_steps: int = 12) -> dict:
+    """{한 일: [...], 기대, 실제, 재현} — 이슈 파일이 없으면(규칙 밖 의심 등) 빈 사전."""
+    f = ROOT / "runs" / run_id / "candidates" / cid / "issue.md"
+    if not f.exists():
+        return {}
+    text = f.read_text(encoding="utf-8")
+    steps = []
+    for part in ("**준비 단계**", "**사용자 단계**"):
+        if part in text:
+            block = text.split(part, 1)[1].split("**", 1)[0]
+            steps += [re.sub(r"^(\d+\.|-)\s*", "", ln).strip() for ln in block.split("\n") if re.match(r"^(\d+\.|-)\s", ln.strip())]
+    steps = [s for s in steps if not s.startswith("없음")]
+    pick = lambda key: next((_plain(ln.split(":", 1)[1].strip()) for ln in text.split("\n") if ln.startswith(f"- {key}:")), "")  # noqa: E731
+    more = len(steps) - max_steps
+    return {"한 일": steps[:max_steps] + ([f"… (그 밖 {more}단계)"] if more > 0 else []),
+            "기대": pick("기대"), "실제": pick("실제"), "재현": pick("재현"), "설명": pick("감지기 설명") or pick("판정 이유")}
+
+
 def collect(plan_path: Path, more: list[Path] | None = None) -> dict:
     res = report.build(plan_path, False, more)
     ask, matched = defaultdict(list), []
@@ -63,7 +95,10 @@ def collect(plan_path: Path, more: list[Path] | None = None) -> dict:
                 key = x.get("question_key") or x.get("expectation", "")[:60]
                 ask[(kind, None, key)].append({"arm": report.ARM.get(job["arm"], job["arm"]), "run": job["run_id"],
                                                "variant": job["target"].split("/")[-2] if "/" in job["target"] else job["target"],
-                                               "issue": x["id"], "rule": None, "kind": kind, "title": x.get("expectation", "")})
+                                               "issue": x["id"], "rule": None, "kind": kind,
+                                               # 규칙 밖 탐색관 의심(D-117)은 증상(잘못 나온 글·안 바뀐 요소)을 같이 보여 판단을 빠르게
+                                               "title": x.get("expectation", "") + (f" — 화면에 나온 글: '{x['quote']}'" if x.get("quote") else
+                                                                                    f" — 안 바뀐 화면 요소: {x['element']}" if x.get("element") else "")})
     rnd = random.Random(SAMPLE_SEED)
     sample = rnd.sample(matched, min(SAMPLE_N, len(matched))) if matched else []
     return {"ask": [{"kind": k[0], "rule": k[1], "key": k[2], "items": v} for k, v in ask.items()],
@@ -100,7 +135,15 @@ def render(c: dict, plan_name: str) -> str:
     for n, g in enumerate(groups, 1):
         first = g["items"][0]
         boards = ", ".join(sorted({i["variant"] for i in g["items"]}))
-        L.append(f"{n}. **[{g['kind']}{' · ' + g['rule'] if g['rule'] else ''}] {first['title'] or g['key']}** — {len(g['items'])}건 (판: {boards})")
+        L.append(f"{n}. **[{g['kind']}{' · ' + g['rule'] if g['rule'] else ''}] {_plain(first['title'] or g['key'] or '')}** — {len(g['items'])}건 (판: {boards})")
+        ex = explain(first["run"], first["issue"])
+        if ex:
+            L.append(f"   - 한 일: {' → '.join(ex['한 일']) or '(없음)'}")
+            L.append(f"   - 기대: {ex['기대'] or '(이슈 파일 참고)'}" + (f" — {ex['설명']}" if ex.get("설명") else ""))
+            L.append(f"   - 실제: {ex['실제'] or '(이슈 파일 참고)'} · 다시 해 보기: {ex['재현'] or '-'}")
+        # 이슈 파일 경로는 넣지 않음: 경로의 실행 번호에 방식(A·K)이 드러나 눈가림(D-72)이 깨짐(2026-12-02 시험이 잡음). 파일은 판정 뒤 대응표로
+        if not ex:
+            L.append("   - (재현 절차 없음: 실행 기록의 규칙 밖 의심·규칙 질문 — 위 제목의 기대를 보고 판정)")
     L += ["", "## 2부. 자동으로 정한 것 무작위 점검", "",
           "| # | 판 | 맞춘 심은 결함 | 신고 제목 |", "|---|---|---|---|"]
     L += [f"| {n} | {s['variant']} | {s['defect']} | {s['title']} |" for n, s in enumerate(c["sample"], 1)] or ["| - | - | - | 없음 |"]

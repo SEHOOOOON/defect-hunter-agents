@@ -42,6 +42,30 @@ LIMITS = [
     "두 방식의 실제 누른 수는 조금 다릅니다: 'AI 호출'은 끝에 상식 규칙 확인(약 124동작)을 예산 밖에서 더 누르고(D-43), 남은 예산이 50동작 미만이면 탐색 설계관을 다시 부르지 않아 그만큼 덜 누릅니다(D-77). 그래서 실제 누른 수와 천 번당 찾은 수를 나란히 적습니다.",
 ]
 
+# v2 본 평가용(2026-12-05 전체 점검 C5, 결과 전): 범위·한계는 확정 분석 계획 docs/고정/분석계획_v2판.md 0·1·5·7절과 합격 기준에서 옮김.
+# 위 SCOPE·LIMITS는 v1 본 평가 문장(사본 몇 개만 3번, 시험 문제 31개 등)이라 v2 보고서에 그대로 쓰면 틀린 한계가 인쇄됨
+SCOPE_V2 = [
+    "이 평가는 **넓힌 가상 중앙제어(v2: 그룹·예약·이력·페이지 안 API·처리 지연·현장 사건)와 준비한 결함 사본에서, 탐색·재현·채점 절차를 시험하는 시제품**의 평가입니다.",
+    "말할 수 있는 것: ① 이 절차가 v2에서도 끝까지 돌아가는가 ② 실제로 쓸 도구('탐색 중 AI 호출')가 준비한 결함을 얼마나 찾는가 "
+    "③ 같은 탐색 바탕 위에서 실행 중 AI를 붙인 전체 추가 효과(대조군 'AI 미호출'과 씨앗 1끼리 짝 비교).",
+    "말할 수 없는 것: 실제 회사 제품에서 사람이나 기존 시험보다 낫다는 것, 'AI 탐색 설계관 하나가 이만큼 더 찾았다'는 것(③은 설계관·규칙 밖 탐색관·"
+    "의미 판정관·기준 밖 검토·상식 규칙을 합친 효과).",
+]
+LIMITS_V2 = [
+    "판이 작습니다: 화면 하나(HTML 파일)짜리 가상 제품입니다. 실제 제품에서는 재지 않았습니다.",
+    "심은 결함을 잘 찾는 것이 실제 결함 발견으로 그대로 이어지지 않을 수 있습니다(합성 결함 연구, arXiv 2208.11088).",
+    "시험 문제는 AI가 냈습니다(출제 모델 둘: claude-opus-5-5, claude-sonnet-5-5). 사람이 낸 문제로는 재지 않았습니다.",
+    "두 방식 모두 본 평가 전에 AI가 만든 공통 시험 축을 씁니다. '탐색 중 AI 미호출'은 AI가 전혀 없는 방식이 아닙니다.",
+    "'AI 호출'은 사본마다 3번(다수결), 'AI 미호출'은 1번입니다. AI 추가 효과(합격 기준 ④)는 씨앗 1끼리 한 쌍 비교라 운을 가르지 못하고, 3번도 통계 권고(수십 번)보다 적습니다.",
+    "결함 여러 개를 한 사본에 합쳤습니다. 합치면서 넣지 못한 결함은 분모에서 빠졌고, 넣은 결함끼리도 서로 영향을 줄 수 있습니다.",
+    "탐색·재현·채점이 같은 규칙 카드를 씁니다. 규칙 해석이 틀리면 함께 틀립니다. 결함 없는 판 잘못된 신고 0건은 판정을 그 판에 맞춰 고쳐 온 결과이기도 합니다.",
+    "판정하지 않는 v2 규칙 카드가 8개 있고(이유는 hunter/oracle_v2.py), 화면 갱신은 요구사항 0.2초 대신 1초로 판정했습니다(사용자 결정 D-120).",
+    "기준 밖 의심(규칙 밖 탐색관·기준 밖 검토)은 신고 정확도에 넣지 않고 따로 적습니다(결함 후보와 섞지 않는다는 작업 규칙).",
+    "이슈 초안에 원인·수정 제안을 쓰는 원인 분석관(AI)은 두 방식 모두 껐습니다(D-75·D-101). 이 숫자는 '찾기'만 재고 원인 제안의 질은 재지 않습니다.",
+    "두 방식의 실제 누른 수는 조금 다릅니다: 'AI 호출'은 끝에 상식 규칙 확인을 예산 밖에서 더 누르고(D-43), 남은 예산이 50동작 미만이면 탐색 설계관을 다시 부르지 않습니다(D-77). "
+    "예정 동작의 95%를 못 누른 실행은 '예산 중단'으로 결과에서 뺐습니다(합격 기준 4절).",
+]
+
 # 읽는 법(2026-11-29 자료 조사 반영: 단위·판정 주체·표본을 분명히)
 READING = [
     "**신고 하나**는 '새 창에서 두 번 다 재현된 증상 서명 하나'입니다(같은 증상이 여러 번 나와도 하나).",
@@ -64,7 +88,7 @@ def build(plan: Path, more: list[Path]) -> dict:
     res = report.build(plan, False, more)
     arms, allk = res["arms"], res["defects_all"]
     den = [k for k, d in allk.items() if d.get("observable", True)]
-    out = {"arms": {}, "hard": {}, "clean_fa": [], "load": {}, "authors": {},
+    out = {"arms": {}, "hard": {}, "clean_fa": [], "load": {}, "authors": {}, "v2": any(d.get("area") for d in allk.values()),
            "sections": report.tested_section(res) + report.by_board_section(res, den) + report.not_done_section(res)}
     for arm, a in arms.items():
         mine = [k for k in den if k[0] in a["ran"]]
@@ -117,26 +141,53 @@ def criteria(plan: Path, more: list[Path]) -> dict:
     found = lambda a, k: bool(a and k[0] in a["ran"] and a["defects"].get(k, {}).get("found_by"))
     out = {}
     # ① TC가 놓친 P1 기준 결함 중 두 방식 중 하나라도 다수결로 찾은 비율(AI 1번뿐인 사본은 AI 미호출만 셈)
+    v2_run = any(d.get("area") for d in allk.values())
+    # v2(D-109 '실제로 쓸 도구는 AI 호출'): ①은 'AI 호출'이 찾은 결함(사본마다 3번 중 2번 이상)으로 셈. v1은 예전대로 두 방식 중 하나
+    got_by = (lambda k: found(ai, k)) if v2_run else \
+        (lambda k: found(code, k) or (ai and ai["tries"].get(k[0], 0) >= 3 and found(ai, k)))  # noqa: E731
     if tc:
-        missed = [k for k in den if allk[k].get("layer") == "1층" and k[0] in tc["ran"] and not found(tc, k)]
-        got = [k for k in missed if found(code, k) or (ai and ai["tries"].get(k[0], 0) >= 3 and found(ai, k))]
+        missed = [k for k in den if allk[k].get("layer") == "1층" and k[0] in tc["ran"] and not found(tc, k)
+                  and (not v2_run or allk[k].get("area") == "v1")]
+        got = [k for k in missed if got_by(k)]
         out["찾기"] = {"값": f"{len(got)}/{len(missed)}", "비율": round(len(got) / len(missed), 3) if missed else None, "선": 0.70}
+    # ①-나(v2 본 평가, D-107): 고정 TC는 v2 기능을 아예 모르므로 TC 비교 없이, 심은 v2 기능 1층 결함 중 찾은 비율. 같은 70% 선
+    if v2_run:
+        pool = [k for k in den if allk[k].get("layer") == "1층" and allk[k].get("area") == "v2"]
+        got2 = [k for k in pool if got_by(k)]
+        out["찾기 v2"] = {"값": f"{len(got2)}/{len(pool)}", "비율": round(len(got2) / len(pool), 3) if pool else None, "선": 0.70}
     # ② 고친 판 잘못된 신고 0건 + 신고 정확도(사람 판정 뒤) 80%
     human = yaml.safe_load(report.HUMAN.read_text(encoding="utf-8")) if report.HUMAN.exists() else None
     fa = sum(c["false_alarms"] for a in arms.values() for c in a.get("clean_fa", []))
+    # 2026-12-06 사용자 결정(D-124): 결함 없는 판에서 2번 중 2번 재현된 규칙 밖 의심도 ②의 잘못된 신고로 셈(D-119 엄격).
+    # 정확도(심은 판의 신고)에는 여전히 안 넣고 아래 참고 줄로 따로 셈
+    o_clean = sum(c.get("outside_repro2", 0) for a in arms.values() for c in a.get("clean_fa", []))
     rows = [r for a in (code, ai) if a for r in a["rows"] if not r["status"].startswith("알려진") and r.get("kind") != "outside"]
     ok = sum(1 for r in rows if r["status"] in ("찾음", "중복"))
     real = sum(1 for r in rows if r["status"] not in ("찾음", "중복") and human and
                ((human.get(r["run"]) or {}).get(r.get("issue")) or {}).get("판정") == "진짜 결함")
-    out["헛경보"] = {"고친 판 잘못된 신고": fa, "정확도": round((ok + real) / len(rows), 3) if rows else None,
+    out["헛경보"] = {"고친 판 잘못된 신고": fa + o_clean, "그중 규칙 밖 의심": o_clean, "정확도": round((ok + real) / len(rows), 3) if rows else None,
                    "사람 판정": "사람 판정 반영" if human else "사람 판정 전 값", "선": "0건·0.80"}
+    # ② 참고(2026-12-05 점검 문제점 2): 기준 밖 의심(규칙 밖 탐색관·기준 밖 검토)은 위 정확도에 안 들어감 → 의심을 많이 내도
+    # 정확도가 안 떨어지는 빈틈이 없게 따로 셈. 합격선은 바꾸지 않음(확정 기준), 결과표에 나란히 적음
+    orows = [r for a in (code, ai) if a for r in a["rows"] if not r["status"].startswith("알려진") and r.get("kind") == "outside"]
+    o_ok = sum(1 for r in orows if r["status"] in ("찾음", "중복"))
+    o_real = sum(1 for r in orows if r["status"] not in ("찾음", "중복") and human and
+                 ((human.get(r["run"]) or {}).get(r.get("issue")) or {}).get("판정") == "진짜 결함")
+    out["기준 밖 정확도"] = {"정확도": round((o_ok + o_real) / len(orows), 3) if orows else None, "맞음": o_ok + o_real, "전체": len(orows),
+                         "결함 없는 판 의심": o_clean, "사람 판정": "사람 판정 반영" if human else "사람 판정 전 값"}
     # ③ 이슈 확인표 한 건에 걸린 시간(평균, 분)
     t = yaml.safe_load(TIME_FILE.read_text(encoding="utf-8")) if TIME_FILE.exists() else None
     n_q = sum(len(v) for v in (human or {}).values())
     if t and t.get("시작") and t.get("끝") and n_q:
         mins = (_dt.datetime.strptime(str(t["끝"]), "%H:%M") - _dt.datetime.strptime(str(t["시작"]), "%H:%M")).seconds / 60
         out["사람 부담"] = {"한 건 평균(분)": round(mins / n_q, 2), "이슈 수": n_q, "선": 3.0}
-    # ④ AI 가치: 같은 조건 비교(두 방식 모두 3번 돌린 사본)에서 AI 호출이 20% 이상 더 찾음
+    # ④ AI 가치(v2, D-100): 주 비교 = 씨앗 1끼리 짝 비교(두 방식 모두 씨앗 1로 돌린 사본). 같은 씨앗 = 같은 공통 앞부분
+    if ai and code:
+        pair = sorted({v for v, s in ai["seed_ran"] if s == 1 and (v, 1) in code["seed_ran"]})
+        kp = [k for k in den if k[0] in pair]
+        out["AI 가치 짝"] = {"AI 호출": sum(k in ai["seed_found"].get(1, set()) for k in kp),
+                           "AI 미호출": sum(k in code["seed_found"].get(1, set()) for k in kp), "사본": pair, "선": 1.2}
+    # ④ 보조(v1 방식): 같은 조건 비교(두 방식 모두 3번 돌린 사본)에서 AI 호출이 20% 이상 더 찾음
     if ai and code:
         same = {v for v in ai["ran"] if ai["tries"].get(v, 0) >= 3 and code["tries"].get(v, 0) >= 3}
         ks = [k for k in den if k[0] in same]
@@ -146,35 +197,54 @@ def criteria(plan: Path, more: list[Path]) -> dict:
 
 def criteria_lines(c: dict) -> list[str]:
     mark = lambda ok: "✅ 넘음" if ok else "❌ 못 넘음"
-    L = ["## 실무 합격 기준 판정(`docs/고정/실무_합격기준.md`, 결과 전에 고정)", "",
+    doc = "docs/고정/v2_합격기준.md" if c.get("찾기 v2") else "docs/고정/실무_합격기준.md"   # v2 본 평가는 v2 확정본(D-108)
+    L = [f"## 실무 합격 기준 판정(`{doc}`, 결과 전에 고정)", "",
          "| 기준 | 합격선 | 잰 값 | 판정 |", "|---|---|---|---|"]
     f = c.get("찾기")
-    L.append(f"| ① TC가 놓친 P1 기준 결함을 찾음 | 70% 이상 | {f['값']} ({100 * f['비율']:.0f}%) | {mark(f['비율'] >= f['선'])} |" if f and f["비율"] is not None
-             else "| ① TC가 놓친 P1 기준 결함을 찾음 | 70% 이상 | 아직(TC 기준선 없음) | - |")
+    f2 = c.get("찾기 v2")
+    lab1 = "①-가 TC가 놓친 v1 기능 결함을 찾음" if f2 else "① TC가 놓친 P1 기준 결함을 찾음"
+    L.append(f"| {lab1} | 70% 이상 | {f['값']} ({100 * f['비율']:.0f}%) | {mark(f['비율'] >= f['선'])} |" if f and f["비율"] is not None
+             else f"| {lab1} | 70% 이상 | 아직(TC 기준선 없음) | - |")
+    if f2:
+        L.append(f"| ①-나 v2 기능 결함을 찾음(고정 TC는 v2 기능을 몰라 비교 없음) | 70% 이상 | {f2['값']} ({100 * f2['비율']:.0f}%) | {mark(f2['비율'] >= f2['선'])} |"
+                 if f2["비율"] is not None else "| ①-나 v2 기능 결함을 찾음 | 70% 이상 | 아직 | - |")
     h = c["헛경보"]
     acc_ok = h["정확도"] is not None and h["정확도"] >= 0.80
     acc_txt = "-" if h["정확도"] is None else f"{100 * h['정확도']:.0f}%"
-    L.append(f"| ② 고친 판 잘못된 신고 · 신고 정확도 | 0건 · 80% 이상 | {h['고친 판 잘못된 신고']}건 · {acc_txt}({h['사람 판정']}) | "
+    o_note = f"(그중 규칙 밖 의심 {h['그중 규칙 밖 의심']}건)" if h.get("그중 규칙 밖 의심") else ""
+    L.append(f"| ② 고친 판 잘못된 신고 · 신고 정확도 | 0건 · 80% 이상 | {h['고친 판 잘못된 신고']}건{o_note} · {acc_txt}({h['사람 판정']}) | "
              f"{mark(h['고친 판 잘못된 신고'] == 0 and acc_ok)} |")
+    o = c.get("기준 밖 정확도")
+    if o:   # 합격 판정에 안 씀(참고 줄, 2026-12-05)
+        L.append(f"| (참고) 기준 밖 의심 정확도 — 합격 판정에 안 씀 | - | " +
+                 (f"{o['맞음']}/{o['전체']}({100 * o['정확도']:.0f}%, {o['사람 판정']})" if o["정확도"] is not None else "의심 없음") +
+                 f" · 결함 없는 판 의심 {o['결함 없는 판 의심']}건(②에 셈) | - |")
     p = c.get("사람 부담")
     L.append(f"| ③ 이슈 하나 확인 시간(평균) | 3분 이내 | {p['한 건 평균(분)']}분({p['이슈 수']}건) | {mark(p['한 건 평균(분)'] <= p['선'])} |" if p
              else "| ③ 이슈 하나 확인 시간(평균) | 3분 이내 | 아직(이슈 확인표 시간 기록 전) | - |")
-    whole = all([f and f["비율"] is not None and f["비율"] >= 0.70, h["고친 판 잘못된 신고"] == 0 and acc_ok, p and p["한 건 평균(분)"] <= 3.0])
+    whole = all([f and f["비율"] is not None and f["비율"] >= 0.70, (not f2) or (f2["비율"] is not None and f2["비율"] >= 0.70),
+                 h["고친 판 잘못된 신고"] == 0 and acc_ok, p and p["한 건 평균(분)"] <= 3.0])
+    ap = c.get("AI 가치 짝")
+    if ap:
+        okp = (ap["AI 호출"] >= ap["AI 미호출"] * ap["선"]) if ap["AI 미호출"] > 0 else ap["AI 호출"] > 0
+        L.append(f"| ④ AI 가치(따로, 주 비교): 씨앗 1끼리 짝 비교에서 20% 이상 더 찾음 | 1.2배 | AI 호출 {ap['AI 호출']} · AI 미호출 {ap['AI 미호출']}"
+                 f"({', '.join(ap['사본']) or '짝 사본 없음'}) | {mark(okp) if ap['사본'] else '-'} |")
     a = c.get("AI 가치")
     if a:
         ok4 = (a["AI 호출"] >= a["AI 미호출"] * a["선"]) if a["AI 미호출"] > 0 else a["AI 호출"] > 0
-        L.append(f"| ④ AI 가치(따로): 같은 조건 비교에서 20% 이상 더 찾음 | 1.2배 | AI 호출 {a['AI 호출']} · AI 미호출 {a['AI 미호출']}"
+        L.append(f"| ④ 보조: 같은 조건 비교(3번 대 3번)에서 20% 이상 더 찾음 | 1.2배 | AI 호출 {a['AI 호출']} · AI 미호출 {a['AI 미호출']}"
                  f"({', '.join(a['사본']) or '같은 조건 사본 없음'}) | {mark(ok4) if a['사본'] else '-'} |")
-    L += ["", f"- **실무 합격(①②③ 모두)**: {'✅ 합격' if whole else '❌ 아직 아님(위 표의 ❌·아직 칸)'}. ④는 따로 판정하며, 못 넘으면 'AI 없이도 충분'을 결과로 적습니다.", ""]
+    L += ["", f"- **실무 합격(①{'(가·나)' if f2 else ''}②③ 모두)**: {'✅ 합격' if whole else '❌ 아직 아님(위 표의 ❌·아직 칸)'}. ④는 따로 판정하며, 못 넘으면 'AI 없이도 충분'을 결과로 적습니다.", ""]
     return L
 
 
 def render(b: dict, plan_name: str) -> str:
     an = report.ARM
     L = ["# 결과 보고서 — 자율 결함 탐색팀 본 평가", "",
-         f"> 계획 `{plan_name}`의 실행으로 만든 요약입니다. 자세한 표는 `evaluation/results/{Path(plan_name).stem}.md`, 셈 규칙은 `docs/고정/분석계획_v2.md`.",
+         f"> 계획 `{plan_name}`의 실행으로 만든 요약입니다. 자세한 표는 `evaluation/results/{Path(plan_name).stem}.md`, "
+         f"셈 규칙은 `docs/고정/{'분석계획_v2판.md' if b.get('v2') else '분석계획_v2.md'}`.",
          "> 모든 숫자는 실행 기록에서 코드가 뽑았습니다. AI 사용량은 API 환산 추정이며 실제 청구가 아닙니다(구독으로 실행).", "",
-         "## 이 결과로 말할 수 있는 범위", ""] + [f"- {x}" for x in SCOPE] + ["", "## 읽는 법", ""] + [f"- {x}" for x in READING] + [""]
+         "## 이 결과로 말할 수 있는 범위", ""] + [f"- {x}" for x in (SCOPE_V2 if b.get("v2") else SCOPE)] + ["", "## 읽는 법", ""] + [f"- {x}" for x in READING] + [""]
     L += b.get("sections") or []
     L += ["## 1. 심은 결함을 얼마나 찾았나(모든 사본을 더함)", "",
           "| 방식 | 실행 수 | 찾은 결함 / 시험한 결함 | 참고: 95% 구간 | 신고 수 | 그중 심은 결함과 맞은 신고 | AI 사용량 |", "|---|---|---|---|---|---|---|"]
@@ -214,7 +284,7 @@ def render(b: dict, plan_name: str) -> str:
         L += ["", "## 5. 출제 모델별 결함 수(찾은 비율은 결과표)", ""]
         L += [f"- {au}: 결함 {cnt}개" for au, cnt in sorted(b["authors"].items())]
         n = 6
-    L += ["", f"## {n}. 한계", ""] + [f"- {x}" for x in LIMITS]
+    L += ["", f"## {n}. 한계", ""] + [f"- {x}" for x in (LIMITS_V2 if b.get("v2") else LIMITS)]
     return "\n".join(L) + "\n"
 
 

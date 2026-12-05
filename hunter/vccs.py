@@ -35,6 +35,53 @@ MODES = ("COOL", "HEAT", "FAN", "DRY", "AUTO")
 FANS = ("LOW", "MED", "HIGH", "AUTO")
 
 
+# 상태 읽기 스크립트(화면 + 내부 상태). v2 조작기는 이것과 v2 읽기를 한 번의 evaluate 안에서 이어 돌림(2026-12-05: 나눠 읽으면
+# 그 사이에 명령이 끝나 장비 값과 현황판이 서로 다른 순간의 것이 됨)
+READ_V1 = """() => {
+          const v = window.__vccs;
+          const txt = (id) => { const e = document.getElementById(id); return e ? e.innerText.trim() : null; };
+          const cards = {}, card_cls = {};
+          for (const d of v.devices) {
+            const c = document.getElementById('device-card-' + d.id);
+            cards[d.id] = c ? c.innerText.replace(/\\s+/g, ' ').trim() : null;
+            card_cls[d.id] = c ? c.className : null;
+          }
+          const el = (id) => document.getElementById(id);
+          const active = (sel) => [...document.querySelectorAll(sel)].filter(b => b.classList.contains('active')).map(b => b.id);
+          const sec = el('det-control-section');
+          const panel = {
+            active: !!sec && sec.style.pointerEvents !== 'none',
+            info: txt('det-unit-info'),
+            temp_up_disabled: !!el('det-temp-up-btn')?.disabled,
+            temp_down_disabled: !!el('det-temp-down-btn')?.disabled,
+            limit: txt('det-temp-limit-text'),
+            mode: active('[id^=det-mode-]'), fan: active('[id^=det-fan-]'),
+            lock: active('#det-lock-on-btn,#det-lock-off-btn'), power: active('#det-power-on-btn,#det-power-off-btn'),
+          };
+          // 제어 영역(카드·패널·요약·안내)의 보이는 글자: 일반 규칙(영어 문구·깨진 글자) 검사용
+          const area = [...document.querySelectorAll('.ac-device-card, #det-control-section, #det-unit-name, #det-unit-info, [id^=overview-], #global-toast')]
+            .filter(e => e.offsetParent).map(e => e.innerText).join(' \\n ');
+          return {
+            internal: {
+              devices: v.devices.map(d => ({...d})),
+              pending: {...v.pendingState},
+              selected: [...v.selectedUnitIds],
+              multi: document.getElementById('chk-multi-select')?.checked === true,
+              gateway_online: v.isGatewayOnline,
+              role: currentUserRole,
+              unit: currentTempUnit,
+            },
+            screen: {
+              cards, card_cls, panel, area_text: area,
+              panel_unit: txt('det-unit-name'),
+              panel_temp: txt('det-temp-display'),
+              overview: {run: txt('overview-run-cnt'), stop: txt('overview-stop-cnt'), error: txt('overview-error-cnt')},
+              toast_now: txt('global-toast'),
+            },
+          };
+        }"""
+
+
 class ActionError(Exception):
     """실행 오류: 못 누름, 가려짐, 전제 조건 안 맞음. 결함 후보로 만들지 않습니다."""
 
@@ -192,49 +239,7 @@ class Vccs:
     # ── 읽기 ──
     def read_state(self) -> dict:
         """동작 직후 화면과 내부 상태를 읽습니다. 화면 시계(#live-clock)는 읽지 않습니다(소음)."""
-        return self._p().evaluate("""() => {
-          const v = window.__vccs;
-          const txt = (id) => { const e = document.getElementById(id); return e ? e.innerText.trim() : null; };
-          const cards = {}, card_cls = {};
-          for (const d of v.devices) {
-            const c = document.getElementById('device-card-' + d.id);
-            cards[d.id] = c ? c.innerText.replace(/\\s+/g, ' ').trim() : null;
-            card_cls[d.id] = c ? c.className : null;
-          }
-          const el = (id) => document.getElementById(id);
-          const active = (sel) => [...document.querySelectorAll(sel)].filter(b => b.classList.contains('active')).map(b => b.id);
-          const sec = el('det-control-section');
-          const panel = {
-            active: !!sec && sec.style.pointerEvents !== 'none',
-            info: txt('det-unit-info'),
-            temp_up_disabled: !!el('det-temp-up-btn')?.disabled,
-            temp_down_disabled: !!el('det-temp-down-btn')?.disabled,
-            limit: txt('det-temp-limit-text'),
-            mode: active('[id^=det-mode-]'), fan: active('[id^=det-fan-]'),
-            lock: active('#det-lock-on-btn,#det-lock-off-btn'), power: active('#det-power-on-btn,#det-power-off-btn'),
-          };
-          // 제어 영역(카드·패널·요약·안내)의 보이는 글자: 일반 규칙(영어 문구·깨진 글자) 검사용
-          const area = [...document.querySelectorAll('.ac-device-card, #det-control-section, #det-unit-name, #det-unit-info, [id^=overview-], #global-toast')]
-            .filter(e => e.offsetParent).map(e => e.innerText).join(' \\n ');
-          return {
-            internal: {
-              devices: v.devices.map(d => ({...d})),
-              pending: {...v.pendingState},
-              selected: [...v.selectedUnitIds],
-              multi: document.getElementById('chk-multi-select')?.checked === true,
-              gateway_online: v.isGatewayOnline,
-              role: currentUserRole,
-              unit: currentTempUnit,
-            },
-            screen: {
-              cards, card_cls, panel, area_text: area,
-              panel_unit: txt('det-unit-name'),
-              panel_temp: txt('det-temp-display'),
-              overview: {run: txt('overview-run-cnt'), stop: txt('overview-stop-cnt'), error: txt('overview-error-cnt')},
-              toast_now: txt('global-toast'),
-            },
-          };
-        }""")
+        return self._p().evaluate(READ_V1)
 
     def events(self, since: int = 0) -> list[dict]:
         return self._p().evaluate("(n) => window.__dh_events.slice(n)", since)

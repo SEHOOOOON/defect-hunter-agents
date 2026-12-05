@@ -24,13 +24,10 @@ def test_같은_모양_결함은_같은_사본에_넣지_않음(monkeypatch):
 
 def test_판을_연달아_못_열면_무작위_누르기가_멈춤(monkeypatch, tmp_path):
     """검수 1번: 열기 실패는 누른 수가 늘지 않아 끝없이 돌았음 → 3번 연달아 실패하면 멈추고 이유를 남김."""
-    class Broken:
-        def __init__(self, *a, **k):
-            pass
-
-        def open(self):
-            raise TimeoutError("첫 화면이 안 뜸")
-    monkeypatch.setattr(explore, "Vccs", Broken)
+    def broken(*a, **k):
+        raise TimeoutError("첫 화면이 안 뜸")
+    # 2026-12-01: 판 열기가 hunter.engine.open_vccs로 옮겨감(v1·v2 판 고르기). 같은 열기 실패를 그쪽에서 냄
+    monkeypatch.setattr(explore.engine, "open_vccs", broken)
     import random
     ex = explore.Explorer(None, tmp_path / "x.html", [], "R999", tmp_path, budget=100)
     n = ex.run_walks(random.Random(1))
@@ -52,8 +49,9 @@ def test_실패_규칙():
     assert "멈춤" in run_eval.failure_reason({"counts": {"explore_stopped": "판을 3번 연달아 열지 못함"}})
 
 
-def test_본_평가_실행표_순서와_수():
-    """분석 계획 v2 3절: 4n + 6번, 늘어난 'AI 호출' 4번(첫째 보통·첫째 어려움 사본의 씨앗 2·3)은 맨 뒤."""
+def test_본_평가_실행표_순서와_수(monkeypatch):
+    """분석 계획 v2 3절(v1 본 평가): 4n + 6번, 늘어난 'AI 호출' 4번(첫째 보통·첫째 어려움 사본의 씨앗 2·3)은 맨 뒤."""
+    monkeypatch.setattr(run_eval, "_v2_eval", lambda: False)
     copies = [{"name": "MN-01", "kind": "보통"}, {"name": "MN-02", "kind": "보통"}, {"name": "MH-01", "kind": "어려움"}]
     jobs = run_eval.merged_plan(copies)
     assert len(jobs) == 4 * len(copies) + 6
@@ -61,6 +59,17 @@ def test_본_평가_실행표_순서와_수():
     assert tail == [("ai_team", "MN-01", 2), ("ai_team", "MH-01", 2), ("ai_team", "MN-01", 3), ("ai_team", "MH-01", 3)]
     assert sum(1 for j in jobs if j["arm"] == "code_only" and j["target"] != "clean") == 3 * len(copies)
     assert len({j["job"] for j in jobs}) == len(jobs)
+
+
+def test_v2_본_평가_실행표(monkeypatch):
+    """v2(D-109 'AI 호출이 주인공'): 사본마다 AI 호출 씨앗 1·2·3 + AI 미호출 씨앗 1, 결함 없는 판 두 방식 1번씩 = 4n + 2번."""
+    monkeypatch.setattr(run_eval, "_v2_eval", lambda: True)
+    copies = [{"name": "MN-01", "kind": "보통"}, {"name": "MN-02", "kind": "보통"}, {"name": "MH-01", "kind": "어려움"}]
+    jobs = run_eval.merged_plan(copies)
+    assert len(jobs) == 4 * len(copies) + 2 and len({j["job"] for j in jobs}) == len(jobs)
+    assert sum(1 for j in jobs if j["arm"] == "ai_team" and j["target"] != "clean") == 3 * len(copies)
+    assert sum(1 for j in jobs if j["arm"] == "code_only" and j["target"] != "clean") == len(copies)
+    assert [(j["arm"], j["seed"]) for j in jobs[:2]] == [("ai_team", 1), ("code_only", 1)]   # 짝 비교가 먼저
 
 
 def test_실행_보고서는_재현_스크립트_없는_신고도_씀(tmp_path):

@@ -318,12 +318,28 @@ def update_pressed(step: dict, ctx: Ctx) -> None:
         ctx.pressed = (ctx.pressed or set()) | {press}
     elif name in RESYNC_ACTIONS:
         ctx.pressed = set()
+    elif name in RESYNC_IF_SELECTION_CHANGED or name in RESYNC_IF_SHOWN_CHANGED:
+        b, a = (step.get("before") or {}).get("internal") or {}, (step.get("state") or {}).get("internal") or {}
+        sel_b, sel_a = b.get("selected") or [], a.get("selected") or []
+        if name in RESYNC_IF_SELECTION_CHANGED and sel_b != sel_a:
+            ctx.pressed = set()   # v2 현황판 고르기·바로 켜기: 카드를 다시 고르는 것과 같아 패널 대기값을 다시 맞춤
+        elif name in RESYNC_IF_SHOWN_CHANGED:
+            bd = {d["id"]: d for d in b.get("devices") or []}
+            ad = {d["id"]: d for d in a.get("devices") or []}
+            if any(i in bd and i in ad and any(bd[i].get(f) != ad[i].get(f) for f in FIELDS) for i in sel_b):
+                ctx.pressed = set()   # 현장 조작·예약이 패널에 보이는 장비 값을 바꾸면 패널을 다시 불러옴(R-LOCAL-003·R-SCH-011)
 
 
 # 패널 대기값을 장비 상태로 다시 맞추는 동작(누른 값 기억을 지움, 예시 결정 4). 2026-11-29 고침: 처음에는 시험 도구 준비 동작을
 # 모두 넣었는데, 권한 바꾸기는 누른 값을 그대로 두어(제품 소스 확인) v2 확인 탐색에서 잘못된 신고 2건이 나왔음.
 # 복수 선택 켜고 끄기·단위 바꾸기도 누른 값을 그대로 둠. 오류 넣기·풀기는 그 장비를 다시 고르므로 지움
 RESYNC_ACTIONS = ("select_card", "apply", "refresh", "setup_error", "setup_clear_error", "setup_gateway")
+# 2026-12-05(결함 없는 판 7,000동작이 찾은 잘못된 신고 2건): v2 동작 중 패널 대기값을 다시 맞추는 것.
+# 현황판 고르기·바로 켜기는 선택이 실제로 바뀔 때만(같은 선택이면 카드를 다시 누르지 않아 편집이 남음),
+# 현장 리모컨·예약 시계는 패널에 보이는 장비의 제어 값이 바뀔 때만(요구사항 REQ-LOCAL-003, 12-05 사용자 결정 U-16)
+# (v2 동작은 v1 판정에 넘길 때 이름 앞에 'v2:'가 붙음 — oracle_v2._patched_for_v1)
+RESYNC_IF_SELECTION_CHANGED = ("v2:quick_power", "v2:pick_state")
+RESYNC_IF_SHOWN_CHANGED = ("v2:local_temp", "v2:local_power", "v2:clock_advance", "v2:clock_set")
 
 
 def requested_fields(pend: dict, bdev: dict, targets: list, pressed: set | None) -> set:
@@ -399,7 +415,7 @@ def _apply_checks(step, bi, ai, bdev, adev, pressed: set | None = None) -> list[
             if adev[k].get(f) != d.get(f):
                 out.append(("R-BATCH-002-1", k, f, d.get(f), adev[k].get(f), "선택 안 한 장비가 바뀜"))
     shown = ai["pending"]
-    ref = targets[-1]
+    ref = bi.get("panel_ref") if bi.get("panel_ref") in adev else targets[-1]   # v2: 적용 대상에서 뺀 장비가 패널 기준일 수 있음(v1 기록에는 이 값이 없어 그대로)
     rid = "R-CONTROL-001-5" if len(targets) > 1 or bi["multi"] else "R-CONTROL-001-3"
     if shown and shown.get("id") in adev:
         ref = shown.get("id") if rid == "R-CONTROL-001-3" else ref

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Virtual Central Control System (가상 중앙제어 시스템) — Central Control Simulator</title>
+  <title>Virtual Central Control System (가상 중앙제어 시스템) — Central Control Simulator (v2)</title>
   <!-- Google Fonts: Inter, Outfit & Noto Sans KR -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2167,6 +2167,7 @@
     function switchTempUnit(unit, silent = false) {
       if (unit === currentTempUnit && !silent) return;
       currentTempUnit = unit;
+      if (unit === 'C') devices.forEach(d => { d.setTemp = Math.round(d.setTemp); });
       const cBtn = document.getElementById('unit-c-btn');
       const fBtn = document.getElementById('unit-f-btn');
 
@@ -2235,7 +2236,7 @@
     function saveStateToLocalStorage() {
       localStorage.setItem('vccs_simulator_devices', JSON.stringify(devices));
       localStorage.setItem('vccs_simulator_gateway', JSON.stringify(isGatewayOnline));
-      localStorage.setItem('vccs_simulator_selected_ids', JSON.stringify(selectedUnitIds.slice(0, 8)));
+      localStorage.setItem('vccs_simulator_selected_ids', JSON.stringify(selectedUnitIds));
       localStorage.setItem('vccs_simulator_multiselect', JSON.stringify(isMultiSelectMode));
       localStorage.setItem('vccs_simulator_unit', currentTempUnit);
     }
@@ -2271,7 +2272,7 @@
         appendQALog('SYSTEM', '복수 선택 모드 비활성화됨 (단일 선택 모드 전환)', 'info');
         
         if (selectedUnitIds.length > 1) {
-          const keepId = selectedUnitIds[selectedUnitIds.length - 1];
+          const keepId = selectedUnitIds[0];
           selectedUnitIds.forEach(uid => {
             if (uid !== keepId) {
               const c = document.getElementById(`device-card-${uid}`);
@@ -2371,7 +2372,7 @@
                 <span class="speed-bar-dot"></span>
                 <span class="speed-bar-dot"></span>
               </div>
-              <span>중풍</span>
+              <span>강풍</span>
             </div>
           `;
         } else if (device.fanSpeed === 'HIGH') {
@@ -2659,7 +2660,7 @@
     // Temp adjust +/- (Rule 2 & °C/°F Unit limits)
     function adjustPanelTemp(val) {
       if (currentTempUnit === 'C') {
-        const target = pendingState.setTemp + val;
+        const target = pendingState.setTemp + (val < 0 ? val * 2 : val);
         // [Bug Injected for QA Pipeline] 기획(16.0)과 다르게 15.0까지 내려가버리는 결함
         if (target < 16 || target > 30) {
           showToast('설정 가능 온도 범위는 16.0°C ~ 30.0°C입니다.', true);
@@ -2670,12 +2671,12 @@
       } else {
         const currentF = Math.round(pendingState.setTemp * 1.8 + 32);
         const targetF = currentF + val;
-        if (targetF < 61 || targetF > 85) {
+        if (targetF < 61 || targetF > 86) {
           showToast('설정 가능 온도 범위는 61°F ~ 86°F입니다.', true);
           return;
         }
         const baseDev = devices.find(d => d.id === pendingState.id);
-        pendingState.setTemp = (targetF - 32) / 1.8;
+        pendingState.setTemp = (baseDev && Math.round(baseDev.setTemp * 1.8 + 32) === targetF) ? baseDev.setTemp : (targetF - 32) / 1.8;
         editedFields.add('setTemp');
       }
       updatePanelUI();
@@ -2698,7 +2699,7 @@
       // 0. Authority check (Critical Security Requirement)
       if (currentUserRole === 'VIEWER') {
         syncPanelFromSelectedDevice();
-        showToast('뷰어 권한은 제어 명령을 전송할 수 없습니다.', true);
+        showToast('잠금 상태의 기기는 제어할 수 없습니다.', true);
         appendQALog('SYSTEM', '권한 차단: [Viewer] 권한 세션으로 중앙 제어 패널 적용 시도 거부됨.', 'error');
         return;
       }
@@ -2732,7 +2733,7 @@
       let lockedCount = 0;
       let partialLocked = 0;
 
-      selectedUnitIds.forEach(uid => {
+      selectedUnitIds.slice(0, Math.max(1, selectedUnitIds.length - 1)).forEach(uid => {
         const device = devices.find(d => d.id === uid);
         
         // 2. Error state restriction (Critical Requirement)
@@ -2828,7 +2829,7 @@
           device.mode = pendingState.mode;
         }
         if (req.includes('setTemp') && device.setTemp !== pendingState.setTemp) {
-          if (pendingState.mode !== 'FAN' && pendingState.mode !== 'DRY') {
+          if (device.mode !== 'FAN' && device.mode !== 'DRY' && !(errorCount > 0 && currentTempUnit === 'F')) {
             changes.push(`설정온도: ${device.setTemp}°C -> ${pendingState.setTemp}°C`);
             device.setTemp = pendingState.setTemp;
           }
@@ -2850,7 +2851,7 @@
 
       const reasons = [];
       if (errorCount > 0) reasons.push(`에러 상태 ${errorCount}대는 제어가 차단됨`);
-      else if (lockedCount > 0) reasons.push(`LOCK 상태 ${lockedCount}대는 제어가 차단됨`);
+      if (lockedCount > 0) reasons.push(`LOCK 상태 ${lockedCount}대는 제어가 차단됨`);
       if (partialLocked > 0) reasons.push(`LOCK 상태 ${partialLocked}대는 잠금 해제만 반영되고 나머지는 차단됨`);
       if (appliedCount > 0 && reasons.length === 0) {
         showToast(`${appliedCount}대 실내기 제어 관제점 명령이 게이트웨이로 전송되어 성공적으로 적용되었습니다.`, true);
@@ -3064,7 +3065,7 @@
         
         // Re-align and sync current device actual state
         devices.forEach(device => {
-          if (device.errorCode) {
+          if (device.errorCode && device.status !== 'OFFLINE') {
             device.status = 'ERROR';
           } else {
             // Restore previous state (simulated sync back to physical status)
@@ -3288,7 +3289,7 @@
             setTemp: device.setTemp,
             mode: device.mode,
             fanSpeed: device.fanSpeed,
-            locked: false
+            locked: device.locked
           };
         }
         updatePanelUI();
@@ -5011,5 +5012,1481 @@
       }, 500);
     }
   </script>
+  <!-- ===== v2 확장(2026-11-29, docs/제어기_v2_계획.md F1~F5) =====
+       F1 적용 지연·처리 중·일부 실패 / F2 예약 운전 / F3 그룹 제어 / F4 이벤트 이력 / F5 장비 쪽 사건(현장 리모컨·실내 온도·재부팅)
+       2026-11-30 저녁 사용자 결정(D-92): 층 없앰·그룹만(장비는 한 그룹에만), 예약 대상은 장비 고르기·그룹·전체, 예약 동작은 제어 패널 항목 전부, 왼쪽 메뉴 현황을 제어 위로·자율 QA 맨 아래
+       기존 코드는 고치지 않고, 함수를 감싸고(applyPanelCommands·renderGrid 등) 화면 요소를 더함. 실제 회사 제품 화면을 흉내 내지 않음. -->
+  <style>
+    #v2-toolbar { background:var(--white, #fff); display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 10px; padding:8px 10px; border:1px solid rgba(148,163,184,.25); border-radius:8px; font-size:12px; }
+    #v2-toolbar .v2-sep { opacity:.35; margin:0 4px; }
+    #v2-toolbar button, #v2-dash button, .v2-modal button, .v2-tools button { font-size:12px; padding:4px 8px; border-radius:6px; border:1px solid rgba(148,163,184,.4); background:var(--white, #fff); color:inherit; cursor:pointer; }
+    #v2-toolbar button:hover, #v2-dash button:hover { border-color:var(--lg-magenta, #d91c5c); }
+    #v2-toolbar button.active { background:#2563eb; color:#fff; border-color:#2563eb; }
+    #v2-toolbar select, #v2-toolbar input, .v2-modal select, .v2-modal input, .v2-tools select, .v2-tools input { font-size:12px; padding:3px 6px; border-radius:6px; border:1px solid rgba(148,163,184,.4); background:transparent; color:inherit; }
+    .v2-badge { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:10px; font-size:10px; background:#f59e0b; color:#111; }
+    .v2-badge.reboot { background:#64748b; color:#fff; }
+    .v2-badge.noresp { background:#ef4444; color:#fff; }
+    #v2-dash .v2-cnt { border:none; background:none; padding:0 4px; font:inherit; cursor:pointer; text-decoration:underline dotted; }
+    #v2-dash .v2-cnt[disabled] { text-decoration:none; cursor:default; opacity:.5; }
+    #v2-dash .v2-quick button.confirm { background:#ef4444; color:#fff; border-color:#ef4444; }
+    #v2-panel-note { font-size:12px; margin:0 0 6px; color:#b45309; min-height:0; }
+    #v2-panel-note:empty { display:none; }
+    #v2-group-list-box { margin-top:12px; }
+    #v2-group-list-box table { width:100%; border-collapse:collapse; font-size:12px; }
+    #v2-group-list-box th, #v2-group-list-box td { border-bottom:1px solid rgba(148,163,184,.2); padding:4px 6px; text-align:left; }
+    .v2-grp { display:inline-block; margin-left:6px; font-size:10px; opacity:.7; }
+    .v2-devpick { display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:2px 8px; max-height:150px; overflow:auto; padding:6px; border:1px solid rgba(148,163,184,.3); border-radius:6px; font-size:12px; margin:6px 0; }
+    .v2-devpick label { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .v2-devpick .in-other { opacity:.5; }
+    .v2-devpick[hidden] { display:none; }
+    .v2-modal { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; z-index:9000; }
+    .v2-modal[hidden] { display:none; }
+    .v2-modal .v2-box { background:var(--white, #fff); color:var(--text-dark, #333); box-shadow:0 10px 30px rgba(0,0,0,.25); width:min(720px,92vw); max-height:82vh; overflow:auto; border-radius:10px; padding:16px; }
+    .v2-modal h3 { margin:0 0 10px; font-size:15px; }
+    .v2-modal table { width:100%; border-collapse:collapse; font-size:12px; margin-top:8px; }
+    .v2-modal th, .v2-modal td { border-bottom:1px solid rgba(148,163,184,.2); padding:4px 6px; text-align:left; }
+    .v2-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0; }
+    /* 2026-11-30 사용자: 시험 도구 단추 글씨가 안 보임(어두운 시험 패널 위에 흰 바탕·흰 글씨) → 어두운 바탕에 맞춤 */
+    .v2-tools button { background:rgba(255,255,255,.10); color:#e2e8f0; border-color:rgba(148,163,184,.55); }
+    .v2-tools button:hover { background:rgba(255,255,255,.22); }
+    .v2-tools { margin-top:14px; padding-top:10px; border-top:1px dashed rgba(148,163,184,.4); }
+    .v2-tools h4 { margin:0 0 6px; font-size:13px; }
+    #v2-dash { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); gap:10px; margin:0 0 10px; }
+    #v2-dash .v2-card:first-child { grid-column: 1 / -1; }
+    #v2-filter-note { margin:0 0 8px; font-size:12px; display:flex; gap:8px; align-items:center; }
+    #v2-filter-note[hidden] { display:none; }
+    #v2-dash .v2-card { background:var(--white, #fff); border:1px solid var(--border-light, #e2e5ec); border-radius:10px; padding:10px 12px; font-size:12px; min-width:0; }
+    #v2-dash .v2-card h4 { margin:0 0 8px; font-size:13px; display:flex; justify-content:space-between; align-items:center; gap:6px; }
+    #v2-dash table { width:100%; border-collapse:collapse; }
+    #v2-dash th, #v2-dash td { padding:3px 4px; text-align:center; border-bottom:1px solid rgba(148,163,184,.15); white-space:nowrap; }
+    #v2-dash th:first-child, #v2-dash td:first-child { text-align:left; }
+    #v2-dash .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; }
+    #v2-dash .v2-quick button { padding:1px 5px; font-size:11px; }
+    #v2-dash .v2-quick td { padding-top:6px; }
+    .v2-env { display:flex; gap:14px; align-items:flex-end; }
+    .v2-env .big { font-size:26px; font-weight:700; line-height:1; }
+    .v2-env .sub, #v2-clock { font-size:11px; opacity:.7; }
+    .v2-today ul { margin:0; padding:0; max-height:110px; overflow:auto; }
+    .v2-today li { list-style:none; padding:3px 0; border-bottom:1px solid rgba(148,163,184,.15); }
+    .v2-today li.done { opacity:.45; }
+    .v2-scroll { overflow-x:auto; }
+    .btn-apply-cmd.v2-busy { opacity:.55; }
+    .sidebar-icon-btn.v2-open { color:#fff; background:var(--sidebar-dark-active, #1d212f); box-shadow: inset 3px 0 0 var(--lg-magenta, #d91c5c); }
+    #v2-group-modal #v2-toolbar { border:none; padding:0; margin:0; }
+    @media (max-width: 760px) { #v2-dash { grid-template-columns: 1fr; } }
+  </style>
+
+  <div class="v2-modal" id="v2-schedule-modal" hidden>
+    <div class="v2-box">
+      <h3>예약 운전</h3>
+      <div class="v2-row" id="v2-sch-days"></div>
+      <div class="v2-row">
+        <label>이름 <input id="v2-sch-name" placeholder="예: 점심 끄기" style="width:100px"></label>
+        <label>시각 <input type="time" id="v2-sch-time" value="09:00"></label>
+        <label>대상 <select id="v2-sch-target" onchange="v2SchTargetChanged()"></select></label>
+      </div>
+      <div class="v2-devpick" id="v2-sch-devs" hidden></div>
+      <div class="v2-row" id="v2-sch-set">
+        <span style="opacity:.75">동작(바꿀 것만 고름)</span>
+        <label>전원 <select id="v2-sch-power"><option value="">그대로</option><option value="OPERATION">켜기</option><option value="STOP">끄기</option></select></label>
+        <label>모드 <select id="v2-sch-mode"><option value="">그대로</option><option value="COOL">냉방</option><option value="HEAT">난방</option><option value="FAN">송풍</option><option value="DRY">제습</option><option value="AUTO">자동</option></select></label>
+        <label>설정 온도(<span id="v2-sch-temp-unit">°C</span>) <input type="number" id="v2-sch-temp" placeholder="그대로" min="16" max="30" step="1" style="width:70px"></label>
+        <label>풍량 <select id="v2-sch-fan"><option value="">그대로</option><option value="LOW">약풍</option><option value="MED">중풍</option><option value="HIGH">강풍</option><option value="AUTO">자동</option></select></label>
+        <label>잠금 <select id="v2-sch-lock"><option value="">그대로</option><option value="true">잠금</option><option value="false">잠금 해제</option></select></label>
+        <button id="v2-sch-add" onclick="v2AddSchedule()">예약 추가</button>
+      </div>
+      <div style="font-size:11px;opacity:.75">같은 시각에 예약이 겹치면 목록에서 아래에 있는 예약이 나중에 실행되어 이깁니다. 잠긴 장비(잠금 해제 예약은 실행)·오류 장비·통신이 끊긴 동안에는 예약이 실행되지 않고 이력에 남습니다. 송풍·제습에서는 설정 온도를 바꾸지 않습니다.</div>
+      <table><thead><tr><th>번호</th><th>이름</th><th>요일</th><th>시각</th><th>동작</th><th>대상</th><th>사용</th><th></th></tr></thead><tbody id="v2-sch-list"></tbody></table>
+      <div class="v2-row" style="justify-content:flex-end"><button onclick="v2CloseModal('v2-schedule-modal')">닫기</button></div>
+    </div>
+  </div>
+
+  <div class="v2-modal" id="v2-history-modal" hidden>
+    <div class="v2-box">
+      <h3>이벤트 이력</h3>
+      <div class="v2-row"><label>종류 <select id="v2-hist-filter" onchange="v2RenderHistory()"><option value="">전체</option><option>제어</option><option>예약</option><option>알람</option><option>현장</option><option>통신</option><option>접속</option></select></label>
+        <label>장비 <select id="v2-hist-dev" onchange="v2RenderHistory()"><option value="">전체</option></select></label>
+        <span id="v2-hist-count" style="opacity:.75"></span></div>
+      <table><thead><tr><th>번호</th><th>시각</th><th>종류</th><th>장비</th><th>내용</th></tr></thead><tbody id="v2-hist-list"></tbody></table>
+      <div class="v2-row" style="justify-content:flex-end"><button onclick="v2CloseModal('v2-history-modal')">닫기</button></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+    const KEY = 'vccs_v2_state';
+    const V2 = { day: 1, clock: 8 * 60, failIds: new Set(), processing: new Set(), rebooting: new Set(), noResp: new Set(),
+                 groups: [], schedules: [], history: [], seq: 0, nextSch: 1 };
+    V2.gen = {};   // 장비마다 명령 세대: 건물 전체 끄기가 올리면 그 전에 보낸 명령은 취소
+    V2.afterReboot = {};   // 3차 답 3: 재부팅 중에 온 예약 → 끝난 뒤 실행 {장비: [{no, set}]}
+    V2.rebootLog = [];   // 최근 재부팅 100개(장비·시작·끝 시각). 시험 관찰용(2026-12-01)
+    V2.gwLog = [];   // 게이트웨이 끊기·복구 시각(시험 관찰용, 2026-12-03: 처리 도중 통신 끊김 판정)
+    V2.renderMax = 0;   // 화면 갱신 대기 표시가 켜져 있던 가장 긴 시간(밀리초, 시험 관찰용, 2026-12-03: REQ-UI-001 판정)
+    V2.jobLog = [];   // 최근 명령 300개(장비·묶음 번호·보낸 시각·끝난 시각·결과). 시험 관찰용, 제품 동작에는 안 쓰임(2026-12-01)
+    window.__v2 = V2;
+    const dev = id => devices.find(d => d.id === id);
+    // 받침에 따라 '을/를'(2026-12-03 AI 의미 판정관이 찾음: '로비'을)
+    const josaObj = w => { const c = (w || '').trim().slice(-1).charCodeAt(0); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '을' : '를'; };
+    // 층은 없앰(D-92). 장비는 그룹 하나에만 들어감
+    const groupOf = id => { const g = V2.groups.find(x => x.ids.includes(id)); return g ? g.name : null; };
+    const MODE_KO = { COOL: '냉방', HEAT: '난방', FAN: '송풍', DRY: '제습', AUTO: '자동' };
+    const FAN_KO = { LOW: '약풍', MED: '중풍', HIGH: '강풍', AUTO: '자동' };
+    // 예약 동작 글(제어 패널 항목 중 고른 것만)
+    function setText(st, display) {   // display=true: 화면 표시(설정 온도를 화면 단위로), 이력·저장 글은 °C(답 7)
+      const p = [];
+      if ('status' in st) p.push(st.status === 'OPERATION' ? '켜기' : '끄기');
+      if ('mode' in st) p.push(`모드 ${MODE_KO[st.mode] || st.mode}`);
+      if ('setTemp' in st) p.push(display && typeof currentTempUnit !== 'undefined' && currentTempUnit === 'F' ? `설정 ${Math.round(st.setTemp * 1.8 + 32)}°F` : `설정 ${st.setTemp}°C`);
+      if ('fanSpeed' in st) p.push(`풍량 ${FAN_KO[st.fanSpeed] || st.fanSpeed}`);
+      if ('locked' in st) p.push(st.locked ? '잠금' : '잠금 해제');
+      return p.join(' · ');
+    }
+    // 옛 저장값(층 대상·켜기/끄기/온도 동작)을 새 모양으로
+    function upgradeSchedule(x) {
+      if (!x.set) x.set = x.action === 'ON' ? { status: 'OPERATION' } : x.action === 'OFF' ? { status: 'STOP' } : { setTemp: Math.round(x.temp || 24) };
+      delete x.action; delete x.temp;
+      if (/^F[1-4]$/.test(x.target || '')) x.target = 'ALL';
+      return x;
+    }
+    const name = id => (dev(id) || {}).name || `#${id}`;
+    const clockText = () => `${DAYS[V2.day]} ${String(Math.floor(V2.clock / 60)).padStart(2, '0')}:${String(V2.clock % 60).padStart(2, '0')}`;
+    const CONTROL = ['status', 'setTemp', 'mode', 'fanSpeed', 'locked'];
+
+    function save() {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ day: V2.day, clock: V2.clock, groups: V2.groups, schedules: V2.schedules,
+          history: V2.history.slice(-500), seq: V2.seq, nextSch: V2.nextSch, noResp: [...V2.noResp] }));   // 응답 없음 표시도 남김(2026-12-05 사용자 결정 U-18)
+      } catch (e) { /* 저장 못 해도 화면은 동작 */ }
+    }
+    let saveTimer = null, refreshTimer = null;
+    function saveSoon() { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; save(); }, 200); }
+    // 화면 갱신 대기 표시(__v2.renderPending): 묶어 그리기 때문에 화면이 최대 0.1초 늦을 수 있음 → 시험·탐색은 이 표시가 꺼진 뒤 판정
+    function refreshSoon() { if (!V2.renderPending) V2.rpStart = performance.now(); V2.renderPending = true; if (!refreshTimer) refreshTimer = setTimeout(() => { refreshTimer = null; refresh(); }, 100); }
+    window.addEventListener('pagehide', () => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; save(); } });
+    window.addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; save(); } });
+    function load() {
+      try {
+        const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+        if (s) Object.assign(V2, { day: s.day, clock: s.clock, groups: s.groups || [], schedules: (s.schedules || []).map(upgradeSchedule),
+                                   history: s.history || [], seq: s.seq || 0, nextSch: s.nextSch || 1, noResp: new Set(s.noResp || []) });
+      } catch (e) { /* 깨진 저장값은 무시 */ }
+    }
+    function log(type, id, detail) {
+      V2.history.push({ n: V2.history.length ? V2.history[V2.history.length - 1].n + 1 : 1, t: clockText(), type, device: id == null ? '-' : name(id), detail });
+      if (V2.history.length > 500) V2.history.shift();
+      // 2026-11-30 성능 측정이 찾음: 장비 128대 명령이 끝날 때마다 저장·이력 표를 다시 그려 화면이 막히고 완료가 늦어짐(최대 2.3초)
+      // → 저장은 0.2초에 한 번으로 묶고(페이지를 떠날 때는 바로 저장), 이력 표는 팝업이 열려 있을 때만 그림
+      saveSoon();
+      const hm = document.getElementById('v2-history-modal');
+      if (hm && !hm.hidden) v2RenderHistory();
+    }
+    function describe(v) {
+      return `${v.status === 'OPERATION' ? '운전' : '정지'} · ${v.mode} · ${v.setTemp}°C · 풍량 ${v.fanSpeed}${v.locked ? ' · 잠금' : ''}`;
+    }
+    function refresh() {
+      if (V2.renderPending && V2.rpStart != null) V2.renderMax = Math.max(V2.renderMax, performance.now() - V2.rpStart);
+      V2.rpStart = null;
+      V2.renderPending = false;
+      renderGrid();
+      if (typeof updatePanelUI === 'function') updatePanelUI();
+    }
+
+    // ---------- F1 적용 지연·처리 중·일부 실패 ----------
+    // 명령 보내기 공통(화면 '적용'과 API가 같이 씀): 장비마다 0.3~1.5초 뒤 반영(같은 순서면 같은 지연), 응답 없음·재부팅·통신 끊김이면 실패.
+    // jobs = [{id, after:{status,setTemp,...}}], source = 이력 앞말(API는 '(API) '), onDone(실패한 장비 번호들, jobs, 취소된 장비 번호들)
+    // 취소(건물 전체 끄기)는 실패와 따로 넘김: 2026-12-05 규칙 밖 탐색관(AI)이 찾음 — 취소된 10대를 '응답하지 않아 적용되지 않았습니다'로 알렸음
+    // 명령이 다 끝났을 때 패널에 보이는 장비가 그 명령에 있었으면, 편집 중이 아닐 때 패널을 장비 실제 값으로 다시 맞춤(2026-12-01 짧은 탐색이 찾음:
+    // 처리 중에 카드를 다시 고르면 반영 전 값이 패널에 남아, 장비는 운전인데 패널은 정지 → '운전'을 눌러도 '바뀐 항목 없음')
+    function markShown(jobs) {
+      const shown = isMultiSelectMode ? selectedUnitIds : [selectedUnitId];
+      if (jobs.some(j => shown.includes(j.id))) V2.syncAfterJobs = true;
+    }
+    function afterJobsSync() {   // 처리 중이라 미룬 패널 다시 불러오기(afterLocal·markShown)
+      if (!V2.syncAfterJobs || V2.processing.size) return;
+      V2.syncAfterJobs = false;
+      if ((typeof editedFields === 'undefined' || !editedFields.size) && typeof syncPanelFromSelectedDevice === 'function') syncPanelFromSelectedDevice();
+    }
+    function dispatchJobs(jobs, source, onDone) {
+      jobs.forEach(j => {
+        V2.processing.add(j.id);
+        const d0 = dev(j.id);
+        j.keys = d0 ? CONTROL.filter(k => j.after[k] !== d0[k]) : CONTROL.slice();   // 바꾼 항목만 반영
+        j.gen = V2.gen[j.id] || 0;
+      });
+      const seq = ++V2.seq;
+      refresh();
+      let left = jobs.length;
+      const failed = [], cancelled = [];
+      jobs.forEach(j => {
+        const delay = 300 + ((j.id * 7919 + seq * 104729) % 1200);
+        j.sentAt = performance.now(); j.result = 'PENDING'; j.seq = seq;
+        V2.jobLog.push(j); if (V2.jobLog.length > 300) V2.jobLog.shift();
+        setTimeout(() => {
+          const d = dev(j.id);
+          if (j.gen !== (V2.gen[j.id] || 0)) {   // 건물 전체 끄기가 이 명령을 취소함
+            cancelled.push(j.id); j.result = 'CANCELLED'; j.doneAt = performance.now();
+            log('제어', j.id, `${source}건물 전체 끄기로 취소됨`);
+            left -= 1;
+            if (left === 0) { saveStateToLocalStorage(); save(); if (onDone) onDone(failed, jobs, cancelled); refresh(); markShown(jobs); afterJobsSync(); } else refreshSoon();
+            return;
+          }
+          // 명령이 도착했을 때 장비가 오류 상태면 받지 않음(처리 중에 오류가 나면 명령이 오류를 덮어쓰던 것, 무작위 시험이 찾음)
+          if (!d || V2.failIds.has(j.id) || V2.rebooting.has(j.id) || !isGatewayOnline || d.errorCode || d.status === 'ERROR') {
+            failed.push(j.id); j.result = 'FAILED';
+            if (d && (d.errorCode || d.status === 'ERROR')) log('제어', j.id, `${source}오류 상태(${d.errorCode})라 적용되지 않음`);
+            else { V2.noResp.add(j.id); log('제어', j.id, `${source}응답 없음 — 적용되지 않음`); }
+          } else {
+            j.keys.forEach(k => { d[k] = j.after[k]; }); j.result = 'DONE';
+            V2.noResp.delete(j.id);
+            log('제어', j.id, `${source}${describe(d)}`);
+          }
+          j.doneAt = performance.now();
+          V2.processing.delete(j.id);
+          left -= 1;
+          if (left === 0) { saveStateToLocalStorage(); save(); if (onDone) onDone(failed, jobs, cancelled); refresh(); markShown(jobs); afterJobsSync(); }
+          else refreshSoon();   // 다 끝나기 전에는 화면을 0.1초에 한 번만 다시 그림
+        }, delay);
+      });
+      return seq;
+    }
+    // 처리 중·재부팅 중 장비를 안내에서 나눠 부름(2026-12-05 사용자 결정 U-20). 서버 모드도 씀(window.__v2busyNote)
+    function busyWhy(ids) {
+      const r = ids.some(id => V2.rebooting.has(id)), p = ids.some(id => !V2.rebooting.has(id));
+      return [p ? '처리 중' : '', r ? '재부팅 중' : ''].filter(Boolean).join('·');
+    }
+    function busyNote(ids) {
+      const reb = ids.filter(id => V2.rebooting.has(id)), proc = ids.filter(id => !V2.rebooting.has(id));
+      return (proc.length ? ` 처리 중이라 뺀 장비: ${proc.map(name).join(', ')}.` : '') + (reb.length ? ` 재부팅 중이라 뺀 장비: ${reb.map(name).join(', ')}.` : '');
+    }
+    window.__v2busyWhy = busyWhy; window.__v2busyNote = busyNote;
+    const origApply = window.applyPanelCommands;
+    window.__v2origApply = origApply;   // 서버 모드(v2_server_mode.html)가 v1 원래 '적용' 규칙 검사를 다시 씀
+    window.applyPanelCommands = function () {
+      const ids = (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).filter(x => x != null).slice();
+      // 2026-11-30 사용자 답(규칙 카드 v2 질문 1): 처리 중인 장비만 빼고 나머지는 적용(모두 처리 중이면 거부)
+      const busy = ids.filter(id => V2.processing.has(id) || V2.rebooting.has(id));
+      const why = busyWhy(busy);   // '처리 중' / '재부팅 중' / '처리 중·재부팅 중'(U-20)
+      if (busy.length && busy.length === ids.length) {
+        showToast(`${why}인 장비라 적용할 수 없습니다(${busy.map(name).join(', ')}). 잠시 후 다시 시도하세요.`, true);
+        log('제어', null, `${why}이라 적용 거부: ${busy.map(name).join(', ')}`);
+        return;
+      }
+      if (busy.length) log('제어', null, `${why}이라 적용에서 뺌: ${busy.map(name).join(', ')}`);
+      const before = new Map(ids.map(id => [id, { ...dev(id) }]));
+      const msgs = [];
+      const realToast = window.showToast;
+      window.showToast = (m, w) => msgs.push([m, w]);
+      try { origApply(); } finally { window.showToast = realToast; }
+      busy.forEach(id => Object.assign(dev(id), before.get(id)));   // 처리 중인 장비는 이번 적용에서 뺌
+      const skipNote = busyNote(busy);
+      const changed = ids.filter(id => !busy.includes(id) && CONTROL.some(k => before.get(id)[k] !== dev(id)[k]));
+      if (!changed.length) { msgs.forEach(([m, w]) => realToast(m + skipNote, w)); return; }
+      const jobs = changed.map(id => { const d = dev(id); const after = {}; CONTROL.forEach(k => { after[k] = d[k]; d[k] = before.get(id)[k]; }); return { id, after }; });
+      // 원래 적용 코드가 '명령 후' 값을 이미 저장했으므로, 명령 전 값으로 되돌린 것을 다시 저장(처리 중 새로고침 → 명령 취소, 3차 답 14).
+      // 2026-12-03 '처리 중 새로고침' 순서 시험이 찾음: 새로고침하면 처리 중이던 명령이 반영돼 있었음
+      saveStateToLocalStorage();
+      // 원래 적용 코드의 막힘·제외 안내(잠긴·오류 장비 등)를 버리지 않음 → '일부만 처리됨'이 안내에 남게(v1 Q3).
+      // 2026-12-03 AI 의미 판정관이 찾음: 3대 중 1대가 잠겨 막혔는데 '2대 적용 완료'만 떠 전부 성공처럼 보였음
+      const blockNote = msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + m).join('');   // 성공 안내는 처리가 끝난 뒤 v2가 따로 냄. 따로 띄우면 바로 다음 안내가 덮으므로 이어 붙임
+      dispatchJobs(jobs, '', (failed, _j, cancelled) => {
+        const cn = cancelled.length ? `${failed.length ? ' ' : `${jobs.length}대 중 `}${cancelled.length}대는 건물 전체 끄기로 취소되었습니다(${cancelled.map(name).join(', ')}).` : '';
+        if (failed.length) realToast(`${jobs.length}대 중 ${failed.length}대가 응답하지 않아 적용되지 않았습니다(${failed.map(name).join(', ')}).${cn}`, true);
+        else if (cancelled.length) realToast(cn, true);
+        else realToast(`${jobs.length}대 적용 완료`);
+      });
+      realToast(`${jobs.length}대에 명령을 보냈습니다. 처리 중…${skipNote}${blockNote}`, !!busy.length || !!blockNote);
+    };
+
+    // ---------- 카드 꾸미기(그룹·처리 중·재부팅, 상태 거르기) ----------
+    const origRender = window.renderGrid;
+    window.renderGrid = function () {
+      origRender();
+      devices.forEach(d => {
+        const card = document.getElementById(`device-card-${d.id}`);
+        if (!card) return;
+        const head = card.querySelector('.card-header, .ac-card-header, .card-title') || card.firstElementChild;
+        if (head) {
+          const gn = groupOf(d.id);
+          if (gn) { const f = document.createElement('span'); f.className = 'v2-grp'; f.textContent = gn; head.appendChild(f); }
+          if (V2.processing.has(d.id)) { const b = document.createElement('span'); b.className = 'v2-badge'; b.textContent = '처리 중'; head.appendChild(b); }
+          if (V2.noResp.has(d.id) && !V2.processing.has(d.id)) { const b = document.createElement('span'); b.className = 'v2-badge noresp'; b.textContent = '응답 없음'; b.title = '마지막 명령에 응답하지 않음(다음에 성공하면 사라짐)'; head.appendChild(b); }
+          if (V2.rebooting.has(d.id)) { const b = document.createElement('span'); b.className = 'v2-badge reboot'; b.textContent = '재부팅 중'; head.appendChild(b); }
+        }
+        card.style.display = shown(d.id) ? '' : 'none';
+      });
+      refreshDash();
+    };
+
+    // ---------- 현황판(그룹별 운전 현황, 실내 환경, 오늘의 예약) ----------
+    function cols() { const ng = V2.groups.length && targetsOf('NG').length ? [['NG', '그룹 밖']] : []; return [['ALL', '전체'], ...V2.groups.map(g => [`G:${g.name}`, g.name]), ...ng]; }
+    function toUnit(c) { return currentTempUnit === 'F' ? Math.round((c * 9 / 5 + 32) * 10) / 10 : Math.round(c * 10) / 10; }
+    function hhmm(m) { return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; }
+    const STATE = {
+      run: d => d.status === 'OPERATION' && !d.errorCode,
+      stop: d => d.status !== 'OPERATION' && d.status !== 'OFFLINE' && !d.errorCode,
+      off: d => d.status === 'OFFLINE',                       // 2026-12-05 사용자 결정 U-15: 통신이 끊긴 동안은 고장 장비도 '통신 불가'로 셈
+      err: d => !!d.errorCode && d.status !== 'OFFLINE',
+    };
+    const STATE_NAME = { run: '운전', stop: '정지', off: '통신 불가', err: '에러' };
+    function selectExactly(ids) {
+      if (!isMultiSelectMode) toggleMultiSelectMode(true);
+      selectedUnitIds.slice().forEach(id => { if (!ids.includes(id)) selectUnit(id); });
+      ids.forEach(id => { if (!selectedUnitIds.includes(id)) selectUnit(id); });
+      refresh();
+    }
+    window.v2PickState = function (key, st) {
+      const ids = targetsOf(key).filter(id => STATE[st](dev(id)));
+      if (!ids.length) return showToast('해당하는 장비가 없습니다.', true);
+      selectExactly(ids);
+      v2CloseModal('v2-status-modal');
+      showToast(`${targetLabel(key)} ${STATE_NAME[st]} ${ids.length}대를 선택했습니다.`);
+    };
+    function refreshDash() {
+      const a = document.getElementById('v2-op'); if (!a) return;
+      const cs = cols();
+      const cnt = (key, f) => targetsOf(key).map(dev).filter(f).length;
+      const row = (label, color, f, st) => `<tr><td><span class="dot" style="background:${color}"></span>${label}</td>` + cs.map(([k]) => { const n = cnt(k, f); return `<td><button class="v2-cnt" data-cell="${k}:${st}" title="이 장비들 선택" ${n ? '' : 'disabled'} onclick="v2PickState('${k}', '${st}')">${n}</button></td>`; }).join('') + '</tr>';
+      a.innerHTML = '<div class="v2-scroll"><table><thead><tr><th></th>' + cs.map(([, l]) => `<th>${l}</th>`).join('') + '</tr></thead><tbody>' +
+        row('운전', '#22c55e', STATE.run, 'run') + row('정지', '#94a3b8', STATE.stop, 'stop') +
+        row('통신 불가', '#64748b', STATE.off, 'off') +
+        row('에러', '#ef4444', STATE.err, 'err') +
+        '<tr class="v2-quick"><td>일괄</td>' + cs.map(([k]) => `<td><button data-quick="${k}:on" title="${targetLabel(k)} 모두 켜기" onclick="v2QuickPower('${k}', true)">켬</button><button data-quick="${k}:off" title="모두 끄기" onclick="v2QuickPower('${k}', false, this)">끔</button></td>`).join('') +
+        '</tr></tbody></table></div>';
+      const ts = devices.map(d => d.currentTemp), u = currentTempUnit === 'F' ? '°F' : '°C';
+      const avg = ts.reduce((x, y) => x + y, 0) / ts.length;
+      document.getElementById('v2-env').innerHTML = `<div><div class="big">${toUnit(avg)}${u}</div><div class="sub">평균 실내 온도</div></div>` +
+        `<div><div>${toUnit(Math.max(...ts))}${u}</div><div class="sub">최고</div><div>${toUnit(Math.min(...ts))}${u}</div><div class="sub">최저</div></div>`;
+      const today = V2.schedules.filter(s => s.days.includes(V2.day)).sort((x, y) => x.minute - y.minute);
+      document.getElementById('v2-today').innerHTML = today.map(s => `<li class="${s.minute <= V2.clock ? 'done' : ''}">${hhmm(s.minute)} ${s.name || '예약 ' + s.no}` +
+        ` — ${setText(s.set, true)} · ${targetLabel(s.target)}${s.enabled ? '' : ' (꺼 둠)'}</li>`).join('') ||
+        '<li style="opacity:.6">오늘 예약 없음</li>';
+      const c = document.getElementById('v2-clock'); if (c) c.textContent = `시험 시계 ${clockText()}`;
+      const sel = (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).filter(x => x != null);
+      const hidden = sel.filter(id => !shown(id)).length;
+      const fn = document.getElementById('v2-filter-note');
+      if (fn) {
+        const on = !!V2.stateFilter;
+        const what = V2.stateFilter ? `'${FILTER_NAME[V2.stateFilter]}'` : '';
+        const n = devices.filter(d => shown(d.id)).length;
+        fn.hidden = !on; fn.innerHTML = on ? `<span>${what} 장비만 보는 중(${n}대)</span><button onclick="v2ClearFilters()">모두 보기</button>` : '';
+      }
+      const si = document.getElementById('v2-selinfo'); if (si) si.textContent = `선택 ${sel.length}대` + (hidden ? ` (화면에 안 보이는 ${hidden}대 포함)` : '');
+      const pn = document.getElementById('v2-panel-note');
+      if (pn) {
+        const reb = sel.filter(id => V2.rebooting.has(id)), proc = sel.filter(id => V2.processing.has(id) && !V2.rebooting.has(id)), nr = sel.filter(id => V2.noResp.has(id));
+        // 재부팅 중 장비는 '재부팅 중'으로 따로 부름(카드와 같게, 2026-12-05 사용자 결정 U-20)
+        const wait = [proc.length ? `처리 중 ${proc.length}대(${proc.map(name).join(', ')})` : '', reb.length ? `재부팅 중 ${reb.length}대(${reb.map(name).join(', ')})` : ''].filter(Boolean).join(' · ');
+        pn.textContent = [wait ? `${wait} — 끝난 뒤 적용하세요` : '',
+                          nr.length ? `응답 없음 ${nr.length}대(${nr.map(name).join(', ')})` : ''].filter(Boolean).join(' · ');
+      }
+      const btn = document.querySelector('.btn-apply-cmd');
+      if (btn) { const busy = sel.some(id => V2.processing.has(id) || V2.rebooting.has(id)); btn.classList.toggle('v2-busy', busy); btn.title = busy ? '처리 중·재부팅 중인 장비가 있습니다' : ''; }
+    }
+
+    // ---------- F3 그룹(층은 없앰, 장비는 한 그룹에만) ----------
+    function targetsOf(key) {
+      if (key === 'ALL') return devices.map(d => d.id);
+      if (key === 'NG') return devices.map(d => d.id).filter(id => !groupOf(id));
+      if (/^D:\d+(,\d+)*$/.test(key)) return [...new Set(key.slice(2).split(',').map(Number))].filter(id => dev(id));
+      const g = V2.groups.find(x => `G:${x.name}` === key);
+      return g ? g.ids.slice() : [];
+    }
+    function targetLabel(key) { return key === 'ALL' ? '전체' : key === 'NG' ? '그룹 밖' : key.startsWith('D:') ? key.slice(2).split(',').filter(Boolean).map(x => name(Number(x))).join(', ') || '장비 없음' : key.slice(2); }
+    // 상태 거르기(원래 '모든 장치/상태' 선택 상자를 살림, 2026-11-30 버튼 점검이 '기능 없음'으로 찾음)
+    const FILTER = {
+      run: d => d.status === 'OPERATION' && !d.errorCode, stop: d => d.status === 'STOP' && !d.errorCode,
+      err: d => !!d.errorCode && d.status !== 'OFFLINE', off: d => d.status === 'OFFLINE', locked: d => !!d.locked,   // U-15
+      busy: d => V2.processing.has(d.id) || V2.rebooting.has(d.id), noresp: d => V2.noResp.has(d.id),
+    };
+    const FILTER_NAME = { run: '운전 중', stop: '정지', err: '에러', off: '통신 불가', locked: '잠김', busy: '처리 중', noresp: '응답 없음' };
+    function shown(id) {
+      const d = dev(id);
+      return !!d && !(V2.stateFilter && !FILTER[V2.stateFilter](d));
+    }
+    window.v2SetStateFilter = function (v) {
+      V2.stateFilter = FILTER[v] ? v : '';
+      const sel = document.querySelector('.filter-select'); if (sel) sel.value = V2.stateFilter;
+      refresh();
+    };
+    window.v2ClearFilters = function () { V2.stateFilter = ''; const sel = document.querySelector('.filter-select'); if (sel) sel.value = ''; refresh(); };
+    // 그룹에 넣을 장비: 그룹 팝업의 장비 체크 목록(체크한 것이 없으면 화면에서 선택한 장비)
+    const checked = box => [...document.querySelectorAll(`#${box} input:checked`)].map(x => Number(x.value));
+    function groupPickIds() { const c = checked('v2-group-devs'); return c.length ? c : (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).filter(x => x != null); }
+    window.v2GroupPickIds = () => groupPickIds();
+    function inOther(ids, nm) { return ids.filter(id => groupOf(id) && groupOf(id) !== nm).map(id => `${name(id)}(${groupOf(id)})`); }
+    window.v2RenderGroupDevs = function () {
+      const b = document.getElementById('v2-group-devs'); if (!b) return;
+      const keep = new Set(checked('v2-group-devs'));
+      b.innerHTML = devices.map(d => { const g = groupOf(d.id); return `<label class="${g ? 'in-other' : ''}" title="${g ? '그룹 ' + g : '그룹 없음'}"><input type="checkbox" value="${d.id}" ${keep.has(d.id) ? 'checked' : ''}> ${d.name}${g ? ' · ' + g : ''}</label>`; }).join('');
+    };
+    window.v2CheckGroupDevs = function (ids) {
+      document.querySelectorAll('#v2-group-devs input').forEach(x => { x.checked = ids.includes(Number(x.value)); });
+    };
+    window.v2UpdateGroup = function (nm) {
+      if (currentUserRole === 'VIEWER') return showToast('보기 전용 권한으로는 그룹을 바꿀 수 없습니다.', true);
+      const g = V2.groups.find(x => x.name === nm); if (!g) return;
+      const ids = groupPickIds();
+      if (!ids.length) return showToast('그룹에 넣을 장비를 먼저 체크하세요.', true);
+      const other = inOther(ids, nm);
+      if (other.length) return showToast(`장비는 한 그룹에만 넣을 수 있습니다. 이미 다른 그룹에 있는 장비: ${other.join(', ')}`, true);
+      g.ids = ids.slice().sort((a, b) => a - b);
+      save(); v2RenderGroups(); refresh();
+      log('제어', null, `그룹 '${nm}' 구성 바꿈: ${g.ids.map(name).join(', ')}`);
+      showToast(`그룹 '${nm}'${josaObj(nm)} 체크한 ${g.ids.length}대로 바꿨습니다.`);
+    };
+    window.v2RenderGroups = function () {
+      const gl = document.getElementById('v2-group-list');
+      if (gl) gl.innerHTML = V2.groups.map(g => `<tr><td>${g.name}</td><td>${g.ids.map(name).join(', ')}</td><td>${g.ids.length}대</td>` +
+        `<td>${V2.schedules.some(x => x.enabled && x.target === 'G:' + g.name) ? '예약에 쓰임' : V2.schedules.some(x => x.target === 'G:' + g.name) ? '꺼 둔 예약에만 쓰임' : ''}</td>` +
+        `<td><button onclick="v2DeleteGroup('${g.name}')">삭제</button></td></tr>`).join('') ||
+        '<tr><td colspan="5" style="opacity:.6">그룹 없음 — 위 목록에서 장비를 체크하고 이름을 적어 만드세요</td></tr>';
+      v2RenderGroupDevs();
+      const opts = V2.groups.map(g => `<option value="G:${g.name}">${g.name}(${g.ids.length}대)</option>`).join('');
+      const sel = document.getElementById('v2-group-select');
+      if (sel) sel.innerHTML = '<option value="">그룹 고르기</option>' + opts;
+      const tsel = document.getElementById('v2-sch-target');
+      if (tsel) { const cur = tsel.value; tsel.innerHTML = '<option value="ALL">전체</option><option value="DEV">장비 고르기</option>' + opts; if ([...tsel.options].some(o => o.value === cur)) tsel.value = cur; }
+    };
+    window.v2SaveGroup = function () {
+      if (currentUserRole === 'VIEWER') return showToast('보기 전용 권한으로는 그룹을 바꿀 수 없습니다.', true);
+      const nm = (document.getElementById('v2-group-name').value || '').trim();
+      const ids = groupPickIds();
+      if (!nm) return showToast('그룹 이름을 입력하세요.', true);
+      if (nm.length > 12) return showToast('그룹 이름은 12자 이하입니다.', true);
+      if (V2.groups.some(g => g.name === nm)) return showToast(`같은 이름의 그룹이 이미 있습니다: ${nm}`, true);
+      if (!ids.length) return showToast('그룹에 넣을 장비를 먼저 체크하세요.', true);
+      const other = inOther(ids, nm);
+      if (other.length) return showToast(`장비는 한 그룹에만 넣을 수 있습니다. 이미 다른 그룹에 있는 장비: ${other.join(', ')}`, true);
+      V2.groups.push({ name: nm, ids: ids.slice().sort((a, b) => a - b) });
+      document.getElementById('v2-group-name').value = '';
+      v2CheckGroupDevs([]);
+      save(); v2RenderGroups(); refresh();
+      log('제어', null, `그룹 '${nm}' 만듦: ${ids.map(name).join(', ')}`);
+      showToast(`그룹 '${nm}'${josaObj(nm)} 만들었습니다(${ids.length}대).`);
+    };
+    // 2026-11-30 사용자: 그룹 화면은 만들기·삭제만(목록 줄마다 삭제 단추). 구성을 바꾸려면 지우고 다시 만듦(API PUT은 그대로)
+    window.v2DeleteGroup = function (nmArg) {
+      const key = nmArg ? 'G:' + nmArg : (document.getElementById('v2-group-select') || {}).value;
+      if (currentUserRole === 'VIEWER') return showToast('보기 전용 권한으로는 그룹을 바꿀 수 없습니다.', true);
+      if (!key) return showToast('삭제할 그룹을 고르세요.', true);
+      const nm = key.slice(2);
+      if (V2.schedules.some(s => s.enabled && s.target === key)) return showToast(`켜진 예약 운전에 쓰이는 그룹이라 삭제할 수 없습니다: ${nm}`, true);
+      V2.groups = V2.groups.filter(g => g.name !== nm);
+      save(); v2RenderGroups(); refresh();
+      showToast(`그룹 '${nm}'${josaObj(nm)} 삭제했습니다.`);
+    };
+    window.v2PickGroup = function (keyArg, quiet) {
+      const key = keyArg || (document.getElementById('v2-group-select') || {}).value;
+      if (!key) return showToast('선택할 그룹을 고르세요.', true);
+      const ids = targetsOf(key);
+      if (!ids.length) return showToast('그룹에 장비가 없습니다.', true);
+      selectExactly(ids);
+      if (!quiet) showToast(`${targetLabel(key)} ${ids.length}대를 선택했습니다.`);
+      return ids;
+    };
+    // 그룹 일괄 켜기·끄기(현황판 버튼): 그 장비들을 선택하고 일반 적용과 같은 길로 보냄(권한·잠금·처리 중·일부 실패 규칙이 그대로 걸림)
+    let confirmUntil = 0;
+    window.v2QuickPower = function (key, on, btn) {
+      // 건물 전체 끄기는 실수가 크므로 3초 안에 두 번 눌러야 함(단추를 누른 경우만, 함수 직접 호출은 바로)
+      if (key === 'ALL' && !on && btn) {
+        if (Date.now() > confirmUntil) {
+          confirmUntil = Date.now() + 3000;
+          btn.classList.add('confirm'); btn.textContent = '한 번 더';
+          setTimeout(() => { btn.classList.remove('confirm'); btn.textContent = '끔'; }, 3000);
+          return showToast('전체 장비를 끄려면 3초 안에 한 번 더 누르세요.', true);
+        }
+        confirmUntil = 0;
+      }
+      if (key === 'ALL' && !on) return v2BuildingOff();
+      const ids = v2PickGroup(key, true);
+      if (!ids || !ids.length) return;
+      setPanelPower(on ? 'OPERATION' : 'STOP');
+      applyPanelCommands();
+    };
+    // 건물 전체 끄기(2026-11-30 사용자 답 13): 비상용이라 잠김·처리 중을 무시하고 모두 끔(잠금 상태는 그대로).
+    // 고장 장비는 이미 운전이 아니라 고장 그대로, 통신이 끊긴 동안은 끌 수 없음, 응답 없는 장비는 꺼지지 않음(현실)
+    window.v2BuildingOff = function () {
+      if (currentUserRole === 'VIEWER') return showToast('보기 전용 권한으로는 제어할 수 없습니다.', true);
+      if (!isGatewayOnline) return showToast('통신이 끊겨 건물 전체 끄기를 보낼 수 없습니다.', true);
+      const targets = devices.filter(d => !d.errorCode && d.status !== 'ERROR' && d.status !== 'OFFLINE');
+      if (!targets.length) return showToast('끌 장비가 없습니다.', true);
+      const jobs = targets.map(d => { const after = {}; CONTROL.forEach(k => { after[k] = d[k]; }); after.status = 'STOP'; return { id: d.id, after }; });
+      jobs.forEach(j => { V2.gen[j.id] = (V2.gen[j.id] || 0) + 1; });   // 먼저 보낸 명령은 취소
+      log('제어', null, `건물 전체 끄기(잠김·처리 중 무시): ${jobs.length}대`);
+      dispatchJobs(jobs, '건물 전체 끄기 · ', (failed, _j, cancelled) => {
+        if (cancelled.length === jobs.length) return;   // 다시 누른 건물 전체 끄기가 이 명령을 이어받음(그쪽이 결과를 알림)
+        const cn = cancelled.length ? ` ${cancelled.length}대는 다시 누른 건물 전체 끄기가 이어서 처리합니다.` : '';
+        showToast(failed.length ? `건물 전체 끄기: ${jobs.length}대 중 ${failed.length}대가 응답하지 않아 꺼지지 않았습니다(${failed.map(name).join(', ')}).${cn}`
+                                : `건물 전체 끄기: ${jobs.length - cancelled.length}대 꺼짐${cn}`, !!failed.length);
+      });
+      showToast(`건물 전체 끄기: ${jobs.length}대에 보냈습니다(잠긴·처리 중 장비 포함).`);
+    };
+
+    // ---------- F2 예약 운전 ----------
+    window.v2SchTargetChanged = function () {
+      const box = document.getElementById('v2-sch-devs');
+      const dv = document.getElementById('v2-sch-target').value === 'DEV';
+      if (box) { box.hidden = !dv; if (dv && !box.children.length) box.innerHTML = devices.map(d => `<label><input type="checkbox" value="${d.id}"> ${d.name}</label>`).join(''); }
+    };
+    // 예약 입력 읽기(화면·서버 모드가 같이 씀): {days, time, name, set, target} 또는 {error}
+    window.v2ReadScheduleForm = function () {
+      const days = [...document.querySelectorAll('#v2-sch-days input:checked')].map(x => Number(x.value));
+      const time = document.getElementById('v2-sch-time').value;
+      const name0 = (document.getElementById('v2-sch-name').value || '').trim();
+      const set = {};
+      const pw = document.getElementById('v2-sch-power').value, md = document.getElementById('v2-sch-mode').value;
+      const tp = document.getElementById('v2-sch-temp').value.trim(), fn = document.getElementById('v2-sch-fan').value, lk = document.getElementById('v2-sch-lock').value;
+      if (pw) set.status = pw;
+      if (md) set.mode = md;
+      const isF = typeof currentTempUnit !== 'undefined' && currentTempUnit === 'F';
+      if (tp !== '') {   // 3차 답 8: 화면 단위로 입력. °F는 61~86 정수 → 가장 가까운 정수 °C로 저장
+        const n = Number(tp);
+        if (isF && !(Number.isInteger(n) && n >= 61 && n <= 86)) return { error: '설정 온도는 61~86 사이 정수(°F)입니다.' };
+        set.setTemp = isF ? Math.round((n - 32) / 1.8) : n;
+      }
+      if (fn) set.fanSpeed = fn;
+      if (lk) set.locked = lk === 'true';
+      let target = document.getElementById('v2-sch-target').value;
+      if (target === 'DEV') { const ids = checked('v2-sch-devs'); if (!ids.length) return { error: '예약할 장비를 하나 이상 체크하세요.' }; target = 'D:' + ids.sort((a, b) => a - b).join(','); }
+      if (!name0) return { error: '예약 이름을 입력하세요.' };   // 3차 답 9
+      if (!days.length) return { error: '요일을 하나 이상 고르세요.' };
+      if (!/^\d\d:\d\d$/.test(time)) return { error: '시각을 입력하세요.' };
+      if (!Object.keys(set).length) return { error: '바꿀 동작(전원·모드·설정 온도·풍량·잠금)을 하나 이상 고르세요.' };
+      if ('setTemp' in set && !(Number.isInteger(set.setTemp) && set.setTemp >= 16 && set.setTemp <= 30)) return { error: '설정 온도는 16~30 사이 정수(°C)입니다.' };
+      return { days, time, name: name0, set, target };
+    };
+    function clearScheduleForm() {
+      document.getElementById('v2-sch-name').value = '';
+      ['v2-sch-power', 'v2-sch-mode', 'v2-sch-fan', 'v2-sch-lock'].forEach(id => { document.getElementById(id).value = ''; });
+      document.getElementById('v2-sch-temp').value = '';
+    }
+    window.v2ClearScheduleForm = clearScheduleForm;
+    window.v2AddSchedule = function () {
+      if (currentUserRole === 'VIEWER') return showToast('보기 전용 권한으로는 예약을 바꿀 수 없습니다.', true);
+      const f = v2ReadScheduleForm();
+      if (f.error) return showToast(f.error, true);
+      const nm = f.name;
+      if (nm.length > 12) return showToast('예약 이름은 12자 이하입니다.', true);
+      if (V2.schedules.length >= 20) return showToast('예약은 20개까지 만들 수 있습니다.', true);
+      const [h, m] = f.time.split(':').map(Number);
+      V2.schedules.push({ no: V2.nextSch++, name: nm, days: f.days, minute: h * 60 + m, set: f.set, target: f.target, enabled: true });
+      clearScheduleForm();
+      save(); v2RenderSchedules(); v2RenderGroups(); refresh();
+      log('예약', null, `예약 추가(${nm}): ${f.days.map(d => DAYS[d]).join('')} ${f.time} ${setText(f.set)} → ${targetLabel(f.target)}`);
+      showToast('예약을 추가했습니다.');
+    };
+    window.v2ToggleSchedule = function (no) {
+      if (currentUserRole === 'VIEWER') { showToast('보기 전용 권한으로는 예약을 바꿀 수 없습니다.', true); return v2RenderSchedules(); }
+      const s = V2.schedules.find(x => x.no === no); if (!s) return;
+      s.enabled = !s.enabled; save(); v2RenderSchedules(); v2RenderGroups(); refresh();   // 그룹 표의 '예약에 쓰임' 표시도 다시 그림(2026-12-05 규칙 밖 탐색관이 찾음)
+      log('예약', null, `예약 ${s.no}번 ${s.enabled ? '켬' : '끔'}`);   // REQ-SCH-008
+    };
+    window.v2DeleteSchedule = function (no) {
+      if (currentUserRole === 'VIEWER') return showToast('보기 전용 권한으로는 예약을 바꿀 수 없습니다.', true);
+      V2.schedules = V2.schedules.filter(x => x.no !== no); save(); v2RenderSchedules(); v2RenderGroups(); refresh();
+      log('예약', null, `예약 ${no}번 삭제`);
+    };
+    window.v2RenderSchedules = function () {
+      const F = typeof currentTempUnit !== 'undefined' && currentTempUnit === 'F', tu = document.getElementById('v2-sch-temp-unit'), ti = document.getElementById('v2-sch-temp');
+      if (tu) tu.textContent = F ? '°F' : '°C';
+      if (ti) { ti.min = F ? 61 : 16; ti.max = F ? 86 : 30; }
+      const tb = document.getElementById('v2-sch-list'); if (!tb) return;
+      tb.innerHTML = V2.schedules.map(s => `<tr><td>${s.no}</td><td>${s.name || '-'}</td><td>${s.days.map(d => DAYS[d]).join('')}</td>` +
+        `<td>${String(Math.floor(s.minute / 60)).padStart(2, '0')}:${String(s.minute % 60).padStart(2, '0')}</td>` +
+        `<td>${setText(s.set, true)}</td><td>${targetLabel(s.target)}</td>` +
+        `<td><input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="v2ToggleSchedule(${s.no})"></td>` +
+        `<td><button onclick="v2DeleteSchedule(${s.no})">삭제</button></td></tr>`).join('') || '<tr><td colspan="8" style="opacity:.6">예약 없음</td></tr>';
+    };
+    // 예약 실행(D-92): 제어 패널 항목 중 고른 것만 바꿈, 화면 '적용'과 같은 규칙(잠긴 장비는 잠금 해제만, 송풍·제습은 설정 온도 안 씀)
+    function fire(s) {
+      const ids = targetsOf(s.target);
+      const st = s.set || {};
+      const what = setText(st);
+      // 실행 결과를 돌려줌 → 시계를 돌린 쪽이 화면 알림을 띄움(REQ-SCH-009)
+      const r = { no: s.no, name: s.name || `예약 ${s.no}`, applied: 0, skipped: 0, total: ids.length, blocked: null };
+      if (!isGatewayOnline) { log('예약', null, `예약 ${s.no}번(${what}) 실행 못 함: 통신 끊김`); r.blocked = '통신 끊김'; return r; }
+      if (!ids.length) { log('예약', null, `예약 ${s.no}번(${what}) 실행할 장비 없음`); r.blocked = '대상 장비 없음'; return r; }
+      ids.forEach(id => {
+        const d = dev(id);
+        r.skipped += 1;   // 아래에서 적용되면 되돌림
+        if (d.locked && st.locked !== false) return log('예약', id, `예약 ${s.no}번 건너뜀: 잠긴 장비`);
+        if (d.errorCode) return log('예약', id, `예약 ${s.no}번 건너뜀: 오류 ${d.errorCode}`);
+        if (V2.rebooting.has(id)) {   // 3차 답 3: 재부팅이 끝난 뒤 실행(알림에서는 '적용'으로 셈)
+          (V2.afterReboot[id] = V2.afterReboot[id] || []).push({ no: s.no, set: { ...st } });
+          r.skipped -= 1; r.applied += 1;
+          return log('예약', id, `예약 ${s.no}번: 재부팅 중이라 끝난 뒤 실행`);
+        }
+        if (V2.failIds.has(id)) { V2.noResp.add(id); return log('예약', id, `예약 ${s.no}번 응답 없음`); }
+        if (V2.processing.has(id)) return log('예약', id, `예약 ${s.no}번 건너뜀: 다른 명령 처리 중`);
+        r.skipped -= 1; r.applied += 1;
+        let note = '';
+        if (d.locked) { d.locked = false; if (Object.keys(st).length > 1) note = ' (잠긴 장비라 잠금 해제만 함)'; }
+        else {
+          const ch = { ...st };
+          if ('setTemp' in ch && ['FAN', 'DRY'].includes(ch.mode || d.mode)) { delete ch.setTemp; note = ' (송풍·제습이라 설정 온도는 적용 안 함)'; }
+          Object.assign(d, ch);
+        }
+        V2.noResp.delete(id);
+        log('예약', id, `예약 ${s.no}번 실행: ${what}${note}`);
+      });
+      return r;
+    }
+    // 예약 실행 알림(REQ-SCH-009): 예약마다 한 줄 — 적용 대수, 건너뛴 대수(이유는 이력), 실행 못 함
+    window.v2FireToast = function (list, extra = '') {   // extra: 편집 중인 값을 다시 불러왔다는 안내(U-16, 따로 띄우면 이 안내가 덮으므로 이어 붙임)
+      if (!list || !list.length) { if (extra) showToast(extra.trim(), true); return; }
+      const msg = list.map(r => r.blocked ? `예약 '${r.name}' 실행 못 함: ${r.blocked}`
+        : `예약 '${r.name}' 실행: ${r.applied}대 적용` + (r.skipped ? `, ${r.skipped}대 건너뜀(이유는 이력)` : '')).join(' / ');
+      showToast(msg + extra, list.some(r => r.blocked || r.skipped) || !!extra);
+    };
+    // 시각 옮기기: '+N분'은 지나간 사이의 예약을 실행, '시각 지정'은 실행하지 않음(정전 뒤 시계 맞춤처럼)
+    window.v2Advance = function (mins) {
+      const fired = [];
+      if (mins >= 1440) {   // 2026-11-30 사용자 답 15: 하루 이상 한꺼번에 돌리면 사이 예약은 실행 안 함(시각 맞춤과 같음)
+        const t = V2.day * 1440 + V2.clock + mins;
+        V2.day = Math.floor(t / 1440) % 7; V2.clock = t % 1440;
+        log('통신', null, `시계를 ${mins}분(하루 이상) 앞으로 돌림 → ${clockText()} (사이의 예약은 실행 안 함)`);
+        save(); saveStateToLocalStorage(); refresh();
+        return fired;
+      }
+      const pre = panelSnap();
+      for (let i = 0; i < mins; i++) {
+        V2.clock += 1;
+        if (V2.clock >= 1440) { V2.clock = 0; V2.day = (V2.day + 1) % 7; }
+        V2.schedules.filter(s => s.enabled && s.days.includes(V2.day) && s.minute === V2.clock).forEach(s => fired.push(fire(s)));
+      }
+      const note = afterSchedule(pre);
+      save(); saveStateToLocalStorage(); refresh();
+      v2FireToast(fired, note);
+      return fired;
+    };
+    window.v2SetClock = function () {
+      const day = Number(document.getElementById('v2-set-day').value);
+      const [h, m] = (document.getElementById('v2-set-time').value || '00:00').split(':').map(Number);
+      V2.day = day; V2.clock = h * 60 + m;
+      log('통신', null, `시계를 ${clockText()}로 맞춤(사이의 예약은 실행 안 함, 이 시각의 예약은 실행)`);
+      const pre = panelSnap();
+      const fired = V2.schedules.filter(s => s.enabled && s.days.includes(V2.day) && s.minute === V2.clock).map(fire);   // 3차 답 7
+      const note = afterSchedule(pre);
+      save(); saveStateToLocalStorage(); refresh();
+      v2FireToast(fired, note);
+    };
+
+    // ---------- F4 이력 ----------
+    window.v2RenderHistory = function () {
+      const tb = document.getElementById('v2-hist-list'); if (!tb) return;
+      const f = (document.getElementById('v2-hist-filter') || {}).value || '';
+      const dv = (document.getElementById('v2-hist-dev') || {}).value || '';
+      const rows = V2.history.filter(h => (!f || h.type === f) && (!dv || h.device === dv));
+      tb.innerHTML = rows.slice().reverse().slice(0, 200).map(h => `<tr><td>${h.n}</td><td>${h.t}</td><td>${h.type}</td><td>${h.device}</td><td>${h.detail}</td></tr>`).join('') ||
+        '<tr><td colspan="5" style="opacity:.6">이력 없음</td></tr>';
+      const c = document.getElementById('v2-hist-count'); if (c) c.textContent = `${rows.length}건`;
+    };
+    function wrapLog(fname, type, detailFn) {
+      const orig = window[fname];
+      if (typeof orig !== 'function') return;
+      window[fname] = function (...args) { try { return orig.apply(this, args); } finally { try { log(type, null, detailFn(...args)); } catch (e) { /* 이력 실패는 무시 */ } } };  // 원래 함수가 오류를 내도(없는 버튼 등) 이력은 남김
+    }
+
+    // ---------- F5 장비 쪽 사건 ----------
+    // ctrlChanged: 전원·모드·설정 온도·풍량·잠금 중 하나라도 실제로 바뀌었나. REQ-LOCAL-003은 '값이 바뀌면' 편집 값을 다시 불러옴 →
+    // 값이 그대로인 재부팅 끝·실내 온도 변화는 편집 중인 값을 버리지 않음(2026-12-01 결함 없는 판 짧은 탐색이 찾음: 적용 직전 다른 장비의
+    // 재부팅이 끝나 편집이 사라지고 '바뀐 항목 없음'이 됐음)
+    const ctrlOf = d => JSON.stringify(['status', 'mode', 'setTemp', 'fanSpeed', 'locked'].map(k => d[k]));
+    // 편집 중 = 패널 버튼으로 바꿔 둔 항목 중 적용하면 실제로 바뀌는 것이 있음(v1 '적용'의 요청 판단과 같음: 온도는 기준 장비와, 나머지는 고른 장비 중 하나라도).
+    // 버튼을 눌렀다가 원래 값으로 되돌려 패널 값 = 장비 값이면 편집 중이 아님(2026-12-05 사용자 결정 U-14). 장비 값이 바뀌기 **전에** 불러야 함
+    function editingNow() {
+      if (typeof editedFields === 'undefined' || !editedFields.size || typeof pendingState === 'undefined' || !pendingState) return false;
+      const sel = (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).filter(x => x != null), ref = dev(pendingState.id);
+      return ['status', 'mode', 'setTemp', 'fanSpeed', 'locked'].some(f => editedFields.has(f) && (f === 'setTemp'
+        ? (!ref || pendingState.setTemp !== ref.setTemp) : sel.some(x => { const d = dev(x); return d && d[f] !== pendingState[f]; })));
+    }
+    function afterLocal(id, what, ctrlChanged = true, editing = editingNow()) {
+      const shown = (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).includes(id);
+      if (shown && editing && ctrlChanged) {
+        showToast(`${name(id)}의 값이 장비에서 바뀌어 편집 중인 값을 다시 불러왔습니다.`, true);
+      }
+      if (shown && (ctrlChanged || !editing) && typeof syncPanelFromSelectedDevice === 'function') {
+        // 편집 중이 아닌데 고른 장비 중 처리 중인 것이 있으면, 지금 불러오면 반영 전 값이 패널에 남음 → 처리가 다 끝난 뒤 불러옴(2026-12-01 짧은 탐색이 찾음)
+        const busyShown = (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).some(x => V2.processing.has(x));
+        if (!editing && busyShown) V2.syncAfterJobs = true; else syncPanelFromSelectedDevice();
+      }
+      saveStateToLocalStorage(); save(); refresh();   // save: 재부팅 끝에 지운 응답 없음 표시도 남김(U-18)
+      log('현장', id, what);
+    }
+    // 예약 운전이 패널에 보이는 장비 값을 바꾸면 현장 조작과 같게: 편집 중이면 다시 불러오고 안내, 아니면 안내 없이 다시 불러옴(2026-12-05 사용자 결정 U-16)
+    function panelSnap() {
+      const sel = (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).filter(x => x != null && dev(x));
+      return { editing: editingNow(), ctrl: Object.fromEntries(sel.map(x => [x, ctrlOf(dev(x))])) };
+    }
+    function afterSchedule(pre) {
+      const changed = Object.keys(pre.ctrl).map(Number).filter(x => dev(x) && ctrlOf(dev(x)) !== pre.ctrl[x]);
+      if (!changed.length || typeof syncPanelFromSelectedDevice !== 'function') return '';
+      const busyShown = Object.keys(pre.ctrl).map(Number).some(x => V2.processing.has(x));
+      if (!pre.editing && busyShown) V2.syncAfterJobs = true; else syncPanelFromSelectedDevice();
+      saveStateToLocalStorage();
+      return pre.editing ? ` ${changed.map(name).join(', ')}의 값이 예약으로 바뀌어 편집 중인 값을 다시 불러왔습니다.` : '';
+    }
+    const localId = () => Number(document.getElementById('v2-local-dev').value);
+    // 2026-11-30 무작위 시험이 찾음: 오류 장비·통신 끊김 중에 현장 리모컨이 상태를 바꿔 '오류인데 운전'·'끊겼는데 운전'이 생겼음
+    // → 잠김·오류 장비는 현장 조작을 받지 않고, 통신이 끊긴 동안은 중앙에서 볼 수 없으므로 무시(이력에 남김)
+    function localBlocked(id, d, what) {
+      // 통신 끊김을 맨 먼저 봄(2026-12-01 결함 없는 판 대어 보기가 찾음: 고장 장비면 '무시' 이력이 먼저 남았음). 2차 답 6: 끊긴 동안은 이력도 없음
+      if (!isGatewayOnline) return true;
+      if (d.locked) { log('현장', id, `현장 리모컨 ${what} 무시: 잠긴 장비`); return true; }
+      if (d.errorCode || d.status === 'ERROR') { log('현장', id, `현장 리모컨 ${what} 무시: 오류 상태(${d.errorCode})`); return true; }
+      if (V2.rebooting.has(id)) { log('현장', id, `현장 리모컨 ${what} 무시: 재부팅 중`); return true; }
+      return false;
+    }
+    window.v2LocalTemp = function (delta, idArg) {
+      const id = idArg || localId(), d = dev(id);
+      if (localBlocked(id, d, '온도 조작')) return;
+      const t = Math.min(30, Math.max(16, d.setTemp + delta)), was = d.setTemp, ed = editingNow();
+      d.setTemp = t; afterLocal(id, `현장 리모컨으로 설정 온도 ${t}°C`, t !== was, ed);
+    };
+    window.v2LocalPower = function (on, idArg) {
+      const id = idArg || localId(), d = dev(id);
+      if (localBlocked(id, d, '전원 조작')) return;
+      const was = d.status, ed = editingNow();
+      d.status = on ? 'OPERATION' : 'STOP'; afterLocal(id, `현장 리모컨으로 ${on ? '켜기' : '끄기'}`, d.status !== was, ed);
+    };
+    window.v2RoomTemp = function (delta, idArg) {
+      const id = idArg || localId(), d = dev(id), ed = editingNow();
+      d.currentTemp = Math.round((d.currentTemp + delta) * 10) / 10; afterLocal(id, `실내 온도 ${d.currentTemp}°C`, false, ed);
+    };
+    window.v2Reboot = function (idArg) {
+      const id = idArg || localId(), d = dev(id);
+      if (V2.rebooting.has(id)) return;
+      const prev = d.status;   // 2026-11-30 사용자 답(2차 8): 재부팅이 끝나면 재부팅 전 운전 상태로 돌아옴
+      V2.rebooting.add(id); refresh(); log('현장', id, '장비 재부팅 시작');
+      const rb = { id, start: performance.now(), end: null };
+      V2.rebootLog.push(rb); if (V2.rebootLog.length > 100) V2.rebootLog.shift();
+      setTimeout(() => {
+        rb.end = performance.now();
+        // 재부팅 끝: 정지로 돌아오되 오류는 그대로(오류 상태를 지우지 않음), 통신이 끊겨 있으면 '통신 불가' 그대로(무작위 시험이 찾음)
+        const was = ctrlOf(d), ed = editingNow();
+        d.status = !isGatewayOnline ? 'OFFLINE' : (d.errorCode ? 'ERROR' : (['OPERATION', 'STOP'].includes(prev) ? prev : 'STOP'));
+        V2.rebooting.delete(id); V2.noResp.delete(id);
+        (V2.afterReboot[id] || []).forEach(q => {   // 재부팅 중에 온 예약 실행(잠김·고장·통신 끊김이면 건너뜀)
+          if (!isGatewayOnline || d.errorCode || (d.locked && q.set.locked !== false)) return log('예약', id, `예약 ${q.no}번 재부팅 뒤 건너뜀`);
+          if (d.locked) d.locked = false;
+          else { const ch = { ...q.set }; if ('setTemp' in ch && ['FAN', 'DRY'].includes(ch.mode || d.mode)) delete ch.setTemp; Object.assign(d, ch); }
+          log('예약', id, `예약 ${q.no}번 실행(재부팅 뒤): ${setText(q.set)}`);
+        });
+        delete V2.afterReboot[id];
+        afterLocal(id, `재부팅 끝: ${d.status === 'OPERATION' ? '운전 상태로 돌아옴' : d.status === 'STOP' ? '정지 상태로 돌아옴' : d.status === 'ERROR' ? '오류는 그대로' : '통신 끊김 그대로'}(설정 온도·모드는 유지)`, ctrlOf(d) !== was, ed);
+      }, 2000);
+    };
+    window.v2SetFail = function (on, idArg) {
+      const id = idArg || localId();
+      if (on) V2.failIds.add(id); else { V2.failIds.delete(id); V2.noResp.delete(id); save(); refresh(); }   // 3차 답 2: 정상으로 돌리면 표시도 바로 지움
+      log('통신', id, on ? '시험: 이 장비가 명령에 응답하지 않게 함' : '시험: 응답 정상으로 돌림');
+    };
+    // 팝업은 한 번에 하나만(현황 팝업 안의 '예약 운전'·'이력' 단추가 뒤에 깔리던 것 고침, 2026-11-30). 열린 팝업의 왼쪽 메뉴 항목에 표시
+    const TAB_OF = { 'v2-status-modal': 'v2-tab-status', 'v2-group-modal': 'v2-tab-group', 'v2-schedule-modal': 'v2-tab-schedule', 'v2-history-modal': 'v2-tab-history', 'v2-api-modal': 'v2-tab-api' };
+    window.v2CloseModal = id => {
+      document.getElementById(id).hidden = true;
+      const t = document.getElementById(TAB_OF[id]); if (t) t.classList.remove('v2-open');
+    };
+    window.v2OpenModal = id => {
+      document.querySelectorAll('.v2-modal').forEach(m => { if (m.id !== id && !m.hidden) v2CloseModal(m.id); });
+      const m = document.getElementById(id);
+      m.hidden = false;
+      m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', (m.querySelector('h3') || {}).textContent || '');
+      const f = m.querySelector('button, select, input'); if (f) setTimeout(() => f.focus(), 0);
+      const t = document.getElementById(TAB_OF[id]); if (t) t.classList.add('v2-open');
+      v2RenderGroups(); v2RenderSchedules(); v2RenderHistory(); refresh();   // 창을 열 때 그룹 표도 지금 값으로(2026-12-05)
+    };
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') document.querySelectorAll('.v2-modal').forEach(m => { if (!m.hidden) v2CloseModal(m.id); });
+    });
+
+    window.addEventListener('load', function () {
+      load();
+      window.__v2i = { dev, name, log, refresh, describe, save, targetsOf, targetLabel, groupOf, setText, upgradeSchedule, clockText, dispatchJobs, CONTROL, STATE, DAYS };
+      // 현황판·그룹 막대(왼쪽 메뉴의 팝업으로 들어감)
+      const grid = document.getElementById('ac-grid-container');
+      const dash = document.createElement('div');
+      dash.id = 'v2-dash';
+      dash.innerHTML = '<div class="v2-card"><h4>그룹별 운전 현황</h4><div id="v2-op"></div></div>' +
+        '<div class="v2-card"><h4>실내 환경</h4><div class="v2-env" id="v2-env"></div></div>' +
+        '<div class="v2-card"><h4>오늘의 예약 <span><button id="v2-open-schedule" onclick="v2OpenModal(\'v2-schedule-modal\')">예약 운전</button> <button id="v2-open-history" onclick="v2OpenModal(\'v2-history-modal\')">이력</button></span></h4>' +
+        '<div class="v2-today"><ul id="v2-today"></ul></div><div id="v2-clock" style="margin-top:6px"></div></div>';
+      const bar = document.createElement('div');
+      bar.id = 'v2-toolbar';
+      bar.innerHTML = '<input id="v2-group-name" placeholder="새 그룹 이름" style="width:110px"> <button id="v2-group-save" onclick="v2SaveGroup()">체크한 장비로 그룹 만들기</button>' +
+        '<span id="v2-selinfo" style="margin-left:auto;opacity:.8"></span>';
+      // 2026-11-30 사용자: 현황판·그룹 막대는 본문이 아니라 왼쪽 메뉴 항목으로 → 각각 팝업, 본문에는 '거르는 중' 알림만
+      const mk = (id, title, body, wide) => {
+        const m = document.createElement('div');
+        m.className = 'v2-modal'; m.id = id; m.hidden = true;
+        m.innerHTML = `<div class="v2-box"${wide ? ' style="width:min(980px,94vw)"' : ''}><h3>${title}</h3><div class="v2-body"></div>` +
+          `<div class="v2-row" style="justify-content:flex-end"><button onclick="v2CloseModal('${id}')">닫기</button></div></div>`;
+        m.querySelector('.v2-body').appendChild(body);
+        m.addEventListener('click', e => { if (e.target === m) v2CloseModal(id); });
+        document.body.appendChild(m);
+      };
+      mk('v2-status-modal', '운전 현황', dash, true);
+      const gwrap = document.createElement('div');
+      gwrap.appendChild(bar);
+      const gdv = document.createElement('div');
+      gdv.innerHTML = '<div style="font-size:12px;margin-top:8px;opacity:.8">그룹에 넣을 장비 체크(장비는 한 그룹에만, 흐린 장비는 이미 다른 그룹에 있음 · 체크가 없으면 화면에서 선택한 장비)</div><div class="v2-devpick" id="v2-group-devs"></div>';
+      gwrap.appendChild(gdv);
+      const glb = document.createElement('div'); glb.id = 'v2-group-list-box';
+      glb.innerHTML = '<table><thead><tr><th>그룹</th><th>장비</th><th>대수</th><th>예약</th><th></th></tr></thead><tbody id="v2-group-list"></tbody></table>';
+      gwrap.appendChild(glb);
+      mk('v2-group-modal', '그룹', gwrap, true);
+      ['v2-schedule-modal', 'v2-history-modal'].forEach(id => {
+        const m = document.getElementById(id);
+        m.addEventListener('click', e => { if (e.target === m) v2CloseModal(id); });
+      });
+      const ab = document.querySelector('.btn-apply-cmd');
+      if (ab && ab.parentNode) { const pn = document.createElement('div'); pn.id = 'v2-panel-note'; pn.setAttribute('role', 'status'); ab.parentNode.insertBefore(pn, ab); }
+      const note = document.createElement('div');
+      note.id = 'v2-filter-note'; note.hidden = true;
+      if (grid && grid.parentNode) grid.parentNode.insertBefore(note, grid);
+      const ICON = {
+        status: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+        group: '<path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+        schedule: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        history: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+      };
+      const side = document.getElementById('tab-control');
+      if (side && side.parentNode) {
+        let after = side;
+        [['v2-tab-status', '현황', 'v2-status-modal', 'status', '그룹별 운전 현황, 실내 환경, 오늘의 예약'],
+         ['v2-tab-group', '그룹', 'v2-group-modal', 'group', '그룹 만들기·장비 넣기·선택·삭제'],
+         ['v2-tab-schedule', '예약', 'v2-schedule-modal', 'schedule', '예약 운전'],
+         ['v2-tab-history', '이력', 'v2-history-modal', 'history', '이벤트 이력']].forEach(([id, label, modal, icon, title]) => {
+          const b = document.createElement('div');
+          b.className = 'sidebar-icon-btn'; b.id = id; b.title = title;
+          b.setAttribute('onclick', `v2OpenModal('${modal}')`);
+          b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:24px;height:24px;margin-bottom:4px;">${ICON[icon]}</svg><span>${label}</span>`;
+          side.parentNode.insertBefore(b, after.nextSibling);
+          after = b;
+        });
+        // 2026-11-30 사용자(D-92): 현황을 제어보다 위로
+        const st = document.getElementById('v2-tab-status'); if (st) side.parentNode.insertBefore(st, side);
+        // 자율 QA(프로젝트1 원본 항목, v2 평가에서는 없는 것으로 봄)는 메뉴 맨 아래로 — API 메뉴가 붙은 뒤에 옮김
+        setTimeout(() => { const qa = document.getElementById('tab-qa'); if (qa && qa.parentNode) qa.parentNode.appendChild(qa); }, 0);
+      }
+      const fs = document.querySelector('.filter-select');
+      if (fs) {
+        fs.innerHTML = '<option value="">모든 장치/상태</option>' + Object.entries(FILTER_NAME).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+        fs.id = 'v2-state-filter'; fs.title = '상태로 거르기';
+        fs.addEventListener('change', () => v2SetStateFilter(fs.value));
+      }
+      document.getElementById('v2-hist-dev').innerHTML = '<option value="">전체</option>' + devices.map(d => `<option>${d.name}</option>`).join('');
+      document.getElementById('v2-sch-days').innerHTML = '요일 ' + [1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" value="${d}"> ${DAYS[d]}</label>`).join(' ');
+      // 시험 패널(QA Drawer)에 v2 시험 도구
+      const drawer = document.querySelector('#qa-drawer-panel .qa-drawer-content');
+      if (drawer) {
+        const box = document.createElement('div');
+        box.className = 'v2-tools';
+        box.innerHTML = '<h4>v2 시험 도구</h4>' +
+          '<div class="v2-row">장비 <select id="v2-local-dev">' + devices.map(d => `<option value="${d.id}">${d.id}번 ${d.name}</option>`).join('') + '</select></div>' +
+          '<div class="v2-row">현장 리모컨 <button onclick="v2LocalTemp(-1)">설정 −1</button><button onclick="v2LocalTemp(1)">설정 +1</button><button onclick="v2LocalPower(true)">켜기</button><button onclick="v2LocalPower(false)">끄기</button></div>' +
+          '<div class="v2-row">실내 온도 <button onclick="v2RoomTemp(-1)">−1</button><button onclick="v2RoomTemp(1)">+1</button> <button onclick="v2Reboot()">장비 재부팅</button></div>' +
+          '<div class="v2-row">응답 <button onclick="v2SetFail(true)">응답 없음으로</button><button onclick="v2SetFail(false)">정상으로</button></div>' +
+          '<div class="v2-row">시계 <button onclick="v2Advance(1)">+1분</button><button onclick="v2Advance(10)">+10분</button><button onclick="v2Advance(60)">+1시간</button></div>' +
+          '<div class="v2-row"><select id="v2-set-day">' + DAYS.map((d, i) => `<option value="${i}">${d}</option>`).join('') + '</select><input type="time" id="v2-set-time" value="08:00"><button onclick="v2SetClock()">이 시각으로 맞춤</button></div>';
+        drawer.appendChild(box);
+      }
+      // 기존 동작도 이력에 남김
+      wrapLog('setGatewayState', '통신', (on) => `게이트웨이 ${on ? '연결' : '끊김'}`);
+      { const gw = window.setGatewayState;   // 끊기·복구 시각만 남김(시험 관찰용)
+        if (typeof gw === 'function') window.setGatewayState = function (on, ...rest) { V2.gwLog.push({ on: !!on, at: performance.now() }); return gw.call(this, on, ...rest); }; }
+      wrapLog('injectSelectedError', '알람', () => '오류 넣음(시험)');
+      wrapLog('clearSelectedError', '알람', () => '오류 해제');
+      wrapLog('switchUserRole', '접속', (r) => `권한 ${r === 'VIEWER' ? '보기 전용' : '관리자'}으로 바꿈`);
+      // 초기화 버튼은 v2 상태도 지움
+      const origReset = window.resetSimulatorState;
+      if (typeof origReset === 'function') window.resetSimulatorState = function (...a) { try { localStorage.removeItem(KEY); } catch (e) {} return origReset.apply(this, a); };
+      if (window.__vccs) {
+        window.__vccs.applyPanelCommands = window.applyPanelCommands;
+        window.__vccs.renderGrid = window.renderGrid;
+        window.__vccs.v2 = V2;
+      }
+      // H/W 시뮬레이터 칸 설정 온도를 화면 단위로 표시(2026-11-30 사용자 답 2차 9 — 내부 저장은 °C 그대로)
+      const hwUnit = () => {
+        if (typeof simPad !== 'function') return;
+        devices.forEach(d => {
+          const c = document.getElementById(`sim-${simPad(d.id)}-temp`); if (!c) return;
+          const t = (d.mode === 'FAN' || d.mode === 'DRY') ? '--' : (currentTempUnit === 'F' ? `${Math.round(d.setTemp * 1.8 + 32)}°F` : `${d.setTemp.toFixed(1)}°C`);
+          if (c.textContent !== t) c.textContent = t;
+        });
+      };
+      ['initHardwareView', 'updateHardwareRegisters', 'switchTempUnit'].forEach(fn => {
+        const o = window[fn]; if (typeof o !== 'function') return;
+        window[fn] = function (...a) { const r = o.apply(this, a); try { hwUnit(); if (fn === 'switchTempUnit') v2RenderSchedules(); } catch (e) { /* 표시만 */ } return r; };   // 단위를 바꾸면 예약 목록 온도도 바로(2026-12-05)
+      });
+      hwUnit();
+      v2RenderGroups(); v2RenderSchedules(); v2RenderHistory();
+      refresh();
+    });
+  })();
+  </script>
+
+  <!-- ===== v2 API·성능 측정(2026-11-30, docs/제어기_v2_계획.md 9-4) =====
+       페이지 안의 가짜 서버: fetch('/api/…')를 가로채 화면과 같은 규칙으로 처리(권한·통신 끊김·잠금·오류·처리 중·입력 검사).
+       실제 네트워크·서버는 없음. 응답 시간은 '서버 처리 흉내'(15~44ms + 장비 16대마다 3ms)라 실제 서버 성능이 아님.
+       성능 측정: API 응답 시간(p50·p95), 명령 완료 시간, 장비 16/64/128대 그리기 시간. 결과는 window.__v2perf -->
+  <style>
+    #v2-api-modal table { font-size:12px; }
+    #v2-api-modal code { font-size:11px; }
+    #v2-api-modal textarea { width:100%; font:12px monospace; border:1px solid var(--border-light, #e2e5ec); border-radius:6px; padding:6px; }
+    #v2-api-out, #v2-perf-out { background:#0f172a; color:#e2e8f0; font:11px/1.45 monospace; padding:8px; border-radius:6px; max-height:220px; overflow:auto; white-space:pre-wrap; margin-top:6px; }
+    #v2-perf-out:empty, #v2-api-out:empty { display:none; }
+  </style>
+  <script>
+  (function () {
+    const VERSION = 'v2-api-0.1';
+    const PERF = window.__v2perf = { api: [], last: {} };
+    const CMDS = new Map();
+    let cmdNo = 0;
+    const VALID = { status: ['OPERATION', 'STOP'], mode: ['COOL', 'HEAT', 'FAN', 'DRY', 'AUTO'], fanSpeed: ['LOW', 'MED', 'HIGH', 'AUTO'] };
+    const FIELDS = ['status', 'mode', 'fanSpeed', 'setTemp', 'locked'];
+    const I = () => window.__v2i, S = () => window.__v2;
+    const res = (status, body) => ({ status, body });
+    const err = (status, code, message, extra) => res(status, { error: { code, message, ...(extra || {}) } });
+    function hash(t) { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+    const latency = (m, p) => 15 + hash(m + p) % 30 + Math.floor(devices.length / 16) * 3;
+    // 조회 단위(답 2차 9): 기본 °C, ?unit=F면 °F(설정 온도는 화면처럼 정수, 현재 온도는 소수 한 자리). 쓰기(PATCH 등)는 늘 °C
+    const toF = (c, dec) => dec ? Math.round((c * 1.8 + 32) * 10) / 10 : Math.round(c * 1.8 + 32);
+    function view(d, unit) {
+      const F = unit === 'F';
+      return { id: d.id, name: d.name, group: I().groupOf(d.id), status: d.status, mode: d.mode, setTemp: F ? toF(d.setTemp) : d.setTemp,
+               currentTemp: F ? toF(d.currentTemp, true) : d.currentTemp, unit: F ? 'F' : 'C', fanSpeed: d.fanSpeed, locked: !!d.locked, errorCode: d.errorCode || null,
+               processing: S().processing.has(d.id), noResponse: S().noResp.has(d.id), rebooting: S().rebooting.has(d.id) };
+    }
+    function checkSet(set) {
+      if (!set || typeof set !== 'object' || Array.isArray(set)) return '본문은 {항목: 값} 객체여야 합니다';
+      const keys = Object.keys(set);
+      if (!keys.length) return '바꿀 값이 없습니다';
+      for (const k of keys) {
+        if (!FIELDS.includes(k)) return `알 수 없는 항목: ${k}`;
+        if (VALID[k] && !VALID[k].includes(set[k])) return `${k} 값이 올바르지 않습니다: ${set[k]}`;
+        if (k === 'setTemp' && !(Number.isInteger(set[k]) && set[k] >= 16 && set[k] <= 30)) return '설정 온도는 16~30 사이 정수(°C)입니다';
+        if (k === 'locked' && typeof set[k] !== 'boolean') return 'locked는 true 또는 false입니다';
+      }
+      return null;
+    }
+    // 장비 하나에 명령을 보낼 수 있는지(화면 '적용'과 같은 규칙). 돌려주는 값: null(가능) 또는 [상태 코드, 오류 코드, 설명]
+    function deny(d, set, role) {
+      if (role === 'VIEWER') return [403, 'FORBIDDEN', '보기 전용 권한은 제어할 수 없습니다'];
+      if (!isGatewayOnline) return [503, 'GATEWAY_OFFLINE', '게이트웨이 통신이 끊겨 명령을 보낼 수 없습니다'];
+      if (S().processing.has(d.id) || S().rebooting.has(d.id)) return [409, 'BUSY', '다른 명령을 처리 중입니다'];
+      if (d.errorCode) return [409, 'DEVICE_ERROR', `오류 상태(${d.errorCode})라 제어할 수 없습니다`];
+      if (d.locked && set.locked !== false) return [423, 'LOCKED', '잠긴 장비는 잠금 해제 외 명령을 받지 않습니다'];
+      return null;
+    }
+    function jobFor(d, set) {
+      const after = {}, ignored = [];
+      I().CONTROL.forEach(k => { after[k] = d[k]; });
+      if (d.locked) { after.locked = false; Object.keys(set).filter(k => k !== 'locked').forEach(k => ignored.push(k)); }
+      else Object.assign(after, set);
+      return { job: { id: d.id, after }, ignored };
+    }
+    function startCommand(jobs, kind, rejectedN) {   // rejectedN: 처음에 거부된 장비 수(3차 답 5: 있으면 PARTIAL)
+      const id = `CMD-${String(++cmdNo).padStart(4, '0')}`;
+      const c = { id, kind, created: performance.now(), jobs, status: 'PENDING' };
+      CMDS.set(id, c);
+      I().dispatchJobs(jobs, '(API) ', (failed0, _j, cancelled) => {
+        const failed = failed0.concat(cancelled || []);   // 취소(건물 전체 끄기)도 반영 안 됨으로 셈(장비별 결과는 CANCELLED로 따로 보임)
+        c.status = failed.length === jobs.length ? 'FAILED' : (failed.length || rejectedN) ? 'PARTIAL' : 'DONE';
+        c.finished = performance.now();
+      });
+      return c;
+    }
+    function cmdView(c) {
+      return { id: c.id, status: c.status, devices: c.jobs.map(j => ({ id: j.id, result: j.result,
+               durationMs: j.doneAt ? Math.round(j.doneAt - j.sentAt) : null })),
+               durationMs: c.finished ? Math.round(c.finished - c.created) : null };
+    }
+    function counts(ids) {
+      const ds = ids.map(I().dev);
+      return Object.fromEntries(Object.entries(I().STATE).map(([k, f]) => [k, ds.filter(f).length]));
+    }
+    function checkName(nm) {
+      if (typeof nm !== 'string' || !nm.trim()) return '이름이 없습니다';
+      if (nm.trim().length > 12) return '이름은 12자 이하입니다';
+      return null;
+    }
+    // 대상: 'ALL' · 'G:이름' · 'D:1,3'(고른 장비). 층은 없앰(D-92)
+    const validTarget = t => t === 'ALL' || (typeof t === 'string' && /^D:\d+(,\d+)*$/.test(t) && t.slice(2).split(',').every(x => I().dev(Number(x)))) || (typeof t === 'string' && t.startsWith('G:') && S().groups.some(g => 'G:' + g.name === t));
+    const inOther = (ids, nm) => [...new Set(ids)].filter(x => I().groupOf(x) && I().groupOf(x) !== nm).map(x => `${I().name(x)}(${I().groupOf(x)})`);
+
+    function route(method, path, q, body, role) {
+      const seg = path.replace(/\/+$/, '').split('/').slice(2);   // ['devices', '3']
+      const [res0, id0] = seg;
+      const unit = q.get('unit') || 'C';
+      if (!['C', 'F'].includes(unit)) return err(400, 'BAD_QUERY', 'unit는 C 또는 F');
+      const write = method !== 'GET';
+      if (res0 === 'health' && method === 'GET') {
+        return res(200, { ok: true, version: VERSION, gateway: isGatewayOnline ? 'ONLINE' : 'OFFLINE', clock: I().clockText(), devices: devices.length, role: currentUserRole });
+      }
+      if (res0 === 'devices') {
+        if (!id0) {
+          if (method !== 'GET') return err(405, 'METHOD_NOT_ALLOWED', '장비 목록은 GET만 됩니다');
+          let items = devices.map(d => view(d, unit));
+          if (q.get('group') != null) { const gn = q.get('group'); if (gn !== '-' && !S().groups.some(g => g.name === gn)) return err(400, 'BAD_QUERY', `없는 그룹: ${gn} (그룹 밖 장비는 group=-)`); items = items.filter(x => x.group === (gn === '-' ? null : gn)); }
+          if (q.get('state')) { const st = q.get('state'); if (!I().STATE[st]) return err(400, 'BAD_QUERY', 'state는 run·stop·off·err'); items = items.filter(x => I().STATE[st](I().dev(x.id))); }
+          return res(200, { count: items.length, items });
+        }
+        const d = I().dev(Number(id0));
+        if (!/^\d+$/.test(id0) || !d) return err(404, 'NOT_FOUND', `장비 ${id0} 없음`);
+        if (method === 'GET') return res(200, view(d, unit));
+        if (method !== 'PATCH') return err(405, 'METHOD_NOT_ALLOWED', '장비는 GET·PATCH만 됩니다');
+        const bad = checkSet(body); if (bad) return err(400, 'BAD_REQUEST', bad);
+        const no = deny(d, body, role); if (no) { I().log('제어', d.id, `(API) 거부 ${no[0]} ${no[1]}`); return err(no[0], no[1], no[2]); }
+        const { job, ignored } = jobFor(d, body);
+        const c = startCommand([job], 'device');
+        return res(202, { commandId: c.id, deviceId: d.id, status: c.status, ...(ignored.length ? { ignoredFields: ignored } : {}) });
+      }
+      if (res0 === 'commands') {
+        if (id0) {
+          if (method !== 'GET') return err(405, 'METHOD_NOT_ALLOWED', '명령 조회는 GET만 됩니다');
+          const c = CMDS.get(id0); return c ? res(200, cmdView(c)) : err(404, 'NOT_FOUND', `명령 ${id0} 없음`);
+        }
+        if (method !== 'POST') return err(405, 'METHOD_NOT_ALLOWED', '명령 보내기는 POST만 됩니다');
+        if (!body || typeof body !== 'object') return err(400, 'BAD_REQUEST', '본문이 없습니다');
+        let ids;
+        if (Array.isArray(body.deviceIds)) ids = body.deviceIds;
+        else if (body.target != null) { if (!validTarget(body.target)) return err(400, 'BAD_REQUEST', `대상이 올바르지 않습니다: ${body.target}`); ids = I().targetsOf(body.target); }
+        else return err(400, 'BAD_REQUEST', 'deviceIds 또는 target이 필요합니다');
+        if (!ids.length || ids.some(x => !Number.isInteger(x) || !I().dev(x))) return err(400, 'BAD_REQUEST', '없는 장비가 있거나 대상이 비었습니다');
+        const bad = checkSet(body.set); if (bad) return err(400, 'BAD_REQUEST', bad);
+        if (role === 'VIEWER') return err(403, 'FORBIDDEN', '보기 전용 권한은 제어할 수 없습니다');
+        if (!isGatewayOnline) return err(503, 'GATEWAY_OFFLINE', '게이트웨이 통신이 끊겨 명령을 보낼 수 없습니다');
+        // 건물 전체 끄기(답 13): emergency=true는 전체(ALL)·끄기(status STOP)만 — 잠김·처리 중을 무시, 고장 장비는 그대로
+        if (body.emergency === true) {
+          if (body.target !== 'ALL' || JSON.stringify(body.set) !== '{"status":"STOP"}') return err(400, 'BAD_REQUEST', 'emergency는 target ALL · set {status: STOP}만 됩니다');
+          const ej = devices.filter(d => !d.errorCode && d.status !== 'ERROR' && d.status !== 'OFFLINE').map(d => { const after = {}; I().CONTROL.forEach(k => { after[k] = d[k]; }); after.status = 'STOP'; return { id: d.id, after }; });
+          if (!ej.length) return err(409, 'NOTHING_ACCEPTED', '끌 장비가 없습니다', { rejected: [] });
+          ej.forEach(j => { S().gen[j.id] = (S().gen[j.id] || 0) + 1; });   // 먼저 보낸 명령은 취소
+          const c = startCommand(ej, 'emergency', devices.length - ej.length);
+          return res(202, { commandId: c.id, status: c.status, accepted: ej.map(j => ({ id: j.id })), rejected: devices.filter(d => !ej.some(j => j.id === d.id)).map(d => ({ id: d.id, code: 'DEVICE_ERROR' })) });
+        }
+        const accepted = [], rejected = [], jobs = [];
+        [...new Set(ids)].forEach(x => {
+          const d = I().dev(x), no = deny(d, body.set, role);
+          if (no) rejected.push({ id: x, code: no[1] });
+          else { const { job, ignored } = jobFor(d, body.set); jobs.push(job); accepted.push(ignored.length ? { id: x, ignoredFields: ignored } : { id: x }); }
+        });
+        if (!jobs.length) return err(409, 'NOTHING_ACCEPTED', '받아들인 장비가 없습니다', { rejected });
+        const c = startCommand(jobs, 'batch', rejected.length);
+        return res(202, { commandId: c.id, status: c.status, accepted, rejected });
+      }
+      if (res0 === 'status' && method === 'GET') {
+        const all = devices.map(d => d.id), temps = devices.map(d => d.currentTemp);
+        return res(200, { counts: counts(all), byGroup: Object.fromEntries(S().groups.map(g => [g.name, counts(g.ids)])), ungrouped: counts(I().targetsOf('NG')),
+                          avgCurrentTemp: (a => unit === 'F' ? toF(a, true) : a)(Math.round(temps.reduce((a, b) => a + b, 0) / temps.length * 10) / 10), unit });
+      }
+      if (res0 === 'groups') {
+        if (method === 'GET' && !id0) return res(200, { items: S().groups });
+        if (write && role === 'VIEWER') return err(403, 'FORBIDDEN', '보기 전용 권한은 그룹을 바꿀 수 없습니다');
+        if (method === 'POST' && !id0) {
+          const bad = checkName(body && body.name); if (bad) return err(400, 'BAD_REQUEST', bad);
+          const nm = body.name.trim();
+          if (S().groups.some(g => g.name === nm)) return err(409, 'DUPLICATE', `같은 이름의 그룹이 이미 있습니다: ${nm}`);
+          const ids = body.deviceIds;
+          if (!Array.isArray(ids) || !ids.length || ids.some(x => !Number.isInteger(x) || !I().dev(x))) return err(400, 'BAD_REQUEST', 'deviceIds는 있는 장비 번호 목록이어야 합니다');
+          const other = inOther(ids, nm); if (other.length) return err(409, 'IN_OTHER_GROUP', `장비는 한 그룹에만 넣을 수 있습니다. 이미 다른 그룹에 있는 장비: ${other.join(', ')}`);
+          const g = { name: nm, ids: [...new Set(ids)].sort((a, b) => a - b) };
+          S().groups.push(g); I().save(); window.v2RenderGroups(); I().refresh();
+          I().log('제어', null, `(API) 그룹 '${nm}' 만듦: ${g.ids.length}대`);
+          return res(201, g);
+        }
+        if (method === 'PUT' && id0) {   // 그룹 구성 바꾸기(서버와 같은 계약, D-90)
+          const nm = decodeURIComponent(id0), g = S().groups.find(x => x.name === nm);
+          if (!g) return err(404, 'NOT_FOUND', `그룹 ${nm} 없음`);
+          const ids = body && body.deviceIds;
+          if (!Array.isArray(ids) || !ids.length || ids.some(x => !Number.isInteger(x) || !I().dev(x))) return err(400, 'BAD_REQUEST', 'deviceIds는 있는 장비 번호 목록이어야 합니다');
+          const other = inOther(ids, nm); if (other.length) return err(409, 'IN_OTHER_GROUP', `장비는 한 그룹에만 넣을 수 있습니다. 이미 다른 그룹에 있는 장비: ${other.join(', ')}`);
+          g.ids = [...new Set(ids)].sort((a, b) => a - b); I().save(); window.v2RenderGroups(); I().refresh();
+          I().log('제어', null, `(API) 그룹 '${nm}' 구성 바꿈: ${g.ids.length}대`);
+          return res(200, g);
+        }
+        if (method === 'DELETE' && id0) {
+          const nm = decodeURIComponent(id0);
+          if (!S().groups.some(g => g.name === nm)) return err(404, 'NOT_FOUND', `그룹 ${nm} 없음`);
+          if (S().schedules.some(x => x.enabled && x.target === 'G:' + nm)) return err(409, 'IN_USE', `켜진 예약 운전에 쓰이는 그룹이라 삭제할 수 없습니다: ${nm}`);
+          S().groups = S().groups.filter(g => g.name !== nm); I().save(); window.v2RenderGroups(); I().refresh();
+          I().log('제어', null, `(API) 그룹 '${nm}' 삭제`);
+          return res(200, { deleted: nm });
+        }
+        return err(405, 'METHOD_NOT_ALLOWED', '그룹은 GET·POST·PUT·DELETE만 됩니다');
+      }
+      if (res0 === 'schedules') {
+        if (method === 'GET' && !id0) return res(200, { items: S().schedules });
+        if (role === 'VIEWER' && method !== 'GET') return err(403, 'FORBIDDEN', '보기 전용 권한은 예약을 바꿀 수 없습니다');
+        if (id0 && (method === 'PATCH' || method === 'DELETE')) {   // 예약 켜기·끄기·삭제(서버와 같은 계약, D-90)
+          const sc = S().schedules.find(x => String(x.no) === id0);
+          if (!sc) return err(404, 'NOT_FOUND', `예약 ${id0} 없음`);
+          if (method === 'DELETE') { S().schedules = S().schedules.filter(x => x !== sc); I().save(); window.v2RenderSchedules(); I().refresh(); I().log('예약', null, `예약 ${id0}번 삭제`); return res(200, { deleted: sc.no }); }
+          if (typeof (body || {}).enabled !== 'boolean') return err(400, 'BAD_REQUEST', 'enabled는 true 또는 false');
+          sc.enabled = body.enabled; I().save(); window.v2RenderSchedules(); I().refresh();
+          I().log('예약', null, `(API) 예약 ${sc.no}번 ${sc.enabled ? '켬' : '끔'}`);
+          return res(200, sc);
+        }
+        if (method !== 'POST' || id0) return err(405, 'METHOD_NOT_ALLOWED', '예약은 GET·POST·PATCH·DELETE만 됩니다');
+        const b = body || {};
+        const nm = typeof b.name === 'string' ? b.name.trim() : '';
+        if (!nm) return err(400, 'BAD_REQUEST', '예약 이름이 없습니다');   // 3차 답 9
+        if (nm.length > 12) return err(400, 'BAD_REQUEST', '예약 이름은 12자 이하입니다');
+        if (!Array.isArray(b.days) || !b.days.length || b.days.some(x => !Number.isInteger(x) || x < 0 || x > 6)) return err(400, 'BAD_REQUEST', 'days는 0(일)~6(토) 목록');
+        if (typeof b.time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time)) return err(400, 'BAD_REQUEST', 'time은 HH:MM');
+        const badSet = checkSet(b.set); if (badSet) return err(400, 'BAD_REQUEST', 'set(제어 패널 항목): ' + badSet);
+        if (Array.isArray(b.deviceIds)) {
+          if (!b.deviceIds.length || b.deviceIds.some(x => !Number.isInteger(x) || !I().dev(x))) return err(400, 'BAD_REQUEST', 'deviceIds는 있는 장비 번호 목록이어야 합니다');
+          b.target = 'D:' + [...new Set(b.deviceIds)].sort((x, y) => x - y).join(',');
+        }
+        if (!validTarget(b.target)) return err(400, 'BAD_REQUEST', `대상이 올바르지 않습니다: ${b.target}`);
+        if (S().schedules.length >= 20) return err(409, 'LIMIT', '예약은 20개까지');
+        const [h, m] = b.time.split(':').map(Number);
+        const sch = { no: S().nextSch++, name: nm, days: [...new Set(b.days)], minute: h * 60 + m, set: { ...b.set }, target: b.target, enabled: true };
+        S().schedules.push(sch); I().save(); window.v2RenderSchedules(); window.v2RenderGroups(); I().refresh();
+        I().log('예약', null, `(API) 예약 추가(${nm}): ${I().setText(sch.set)} → ${I().targetLabel(sch.target)}`);
+        return res(201, sch);
+      }
+      if (res0 === 'history' && method === 'GET') {
+        const lim = q.get('limit') == null ? 50 : Number(q.get('limit'));
+        if (!Number.isInteger(lim) || lim < 1 || lim > 500) return err(400, 'BAD_QUERY', 'limit는 1~500');
+        const t = q.get('type'), dv = q.get('device');
+        const items = S().history.filter(h => (!t || h.type === t) && (!dv || h.device === dv)).slice(-lim).reverse();
+        return res(200, { count: items.length, items });
+      }
+      return err(404, 'NOT_FOUND', `없는 경로: ${method} ${path}`);
+    }
+
+    // fetch('/api/…')만 가로챔(그 밖의 요청은 원래대로). 서버 주소(http)로 열면 가로채지 않고 진짜 서버로 보냄(서버 모드, D-90)
+    const SERVER_MODE = /^https?:$/.test(location.protocol);
+    const realFetch = window.fetch ? window.fetch.bind(window) : null;
+    if (!SERVER_MODE) window.fetch = async function (input, init) {
+      init = init || {};
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      const m = /^(?:[a-z]+:\/\/[^/]*)?(\/api(?:\/[^?#]*)?)(\?[^#]*)?/i.exec(url);
+      if (!m) return realFetch(input, init);
+      const method = String(init.method || (input && input.method) || 'GET').toUpperCase();
+      const h = {}; new Headers(init.headers || {}).forEach((v, k) => { h[k.toLowerCase()] = v; });
+      const role = (h['x-role'] || currentUserRole || 'ADMIN').toUpperCase();
+      const t0 = performance.now();
+      let r;
+      if (init.body != null && typeof init.body !== 'string') r = err(400, 'BAD_JSON', '본문은 JSON 문자열이어야 합니다');
+      else {
+        let body = null, badJson = false;
+        if (init.body) { try { body = JSON.parse(init.body); } catch (e) { badJson = true; } }
+        try { r = badJson ? err(400, 'BAD_JSON', '본문이 JSON이 아닙니다') : route(method, m[1], new URLSearchParams(m[2] || ''), body, role); }
+        catch (e) { r = err(500, 'INTERNAL', String(e && e.message || e)); }
+      }
+      await new Promise(ok => setTimeout(ok, latency(method, m[1])));
+      const ms = performance.now() - t0;
+      PERF.api.push({ method, path: m[1], status: r.status, ms });
+      if (PERF.api.length > 5000) PERF.api.shift();
+      return new Response(JSON.stringify(r.body), { status: r.status,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Response-Time': ms.toFixed(1), 'X-Api-Version': VERSION } });
+    };
+    // 시험·화면용 짧은 함수: v2Api('PATCH', '/api/devices/3', {setTemp: 22}, 'VIEWER')
+    window.v2Api = async function (method, path, body, role) {
+      const headers = role ? { 'X-Role': role } : {};
+      const r = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: r.status, ms: Number(r.headers.get('X-Response-Time')), body: await r.json() };
+    };
+
+    // ---------- 성능 측정(시험 패널) ----------
+    const pct = (a, p) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return Math.round(s[Math.min(s.length - 1, Math.ceil(p / 100 * s.length) - 1)] * 10) / 10; };
+    function out(t) { const o = document.getElementById('v2-perf-out'); if (o) o.textContent = t; }
+    function measureRender(times) {
+      const ms = [];
+      for (let i = 0; i < (times || 5); i++) {
+        const t0 = performance.now(); renderGrid(); void document.getElementById('ac-grid-container').offsetHeight; ms.push(performance.now() - t0);
+      }
+      return pct(ms, 50);
+    }
+    window.v2PerfApi = async function (n) {
+      n = n || 200;
+      const ms = [], t0 = performance.now(); let bad = 0;
+      for (let i = 0; i < n; i++) { const r = await v2Api('GET', i % 2 ? '/api/devices' : '/api/status'); ms.push(r.ms); if (r.status !== 200) bad++; }
+      const sec = (performance.now() - t0) / 1000;
+      const r = { requests: n, p50: pct(ms, 50), p95: pct(ms, 95), max: Math.round(Math.max(...ms) * 10) / 10, perSec: Math.round(n / sec * 10) / 10, errors: bad, devices: devices.length };
+      PERF.last.api = r;
+      out(`API 응답 시간(${n}번, 장비 ${r.devices}대): p50 ${r.p50}ms · p95 ${r.p95}ms · 최대 ${r.max}ms · 초당 ${r.perSec}건 · 오류 ${r.errors}`);
+      return r;
+    };
+    window.v2PerfCommand = async function () {
+      const t = devices.filter(d => !d.locked && !d.errorCode).map(d => d.id);
+      const temp = devices[0].setTemp === 24 ? 25 : 24;
+      const t0 = performance.now();
+      const r0 = await v2Api('POST', '/api/commands', { deviceIds: t, set: { setTemp: temp } }, 'ADMIN');
+      if (r0.status !== 202) { out(`명령 완료 시간: 보내기 실패 ${r0.status} ${JSON.stringify(r0.body)}`); return { error: r0.status }; }
+      let c;
+      for (;;) { c = (await v2Api('GET', '/api/commands/' + r0.body.commandId)).body; if (c.status !== 'PENDING') break; await new Promise(ok => setTimeout(ok, 50)); }
+      const per = c.devices.map(x => x.durationMs).filter(x => x != null);
+      const r = { devices: per.length, status: c.status, totalMs: Math.round(performance.now() - t0), p50: pct(per, 50), p95: pct(per, 95), max: Math.max(...per) };
+      PERF.last.command = r;
+      out(`명령 완료 시간(${r.devices}대, ${r.status}): 전체 ${r.totalMs}ms · 장비별 p50 ${r.p50}ms · p95 ${r.p95}ms · 최대 ${r.max}ms`);
+      return r;
+    };
+    window.v2ScaleDevices = function (n) {
+      n = Math.max(4, Math.min(128, Math.floor(Number(n) || 16)));
+      if (S().processing.size || S().rebooting.size) { showToast('처리 중인 명령이 끝난 뒤 바꾸세요.', true); return null; }
+      const base = devices[0];
+      if (n > devices.length) {
+        for (let id = devices.length + 1; id <= n; id++) {
+          const d = {}; Object.keys(base).forEach(k => { d[k] = null; });
+          Object.assign(d, { id, name: `IDU-${String(id - 1).padStart(2, '0')}`, status: 'STOP', currentTemp: 25.0, setTemp: 24, mode: 'COOL', fanSpeed: 'LOW', locked: false, errorCode: null });
+          Object.keys(base).forEach(k => { if (d[k] === null && typeof base[k] === 'boolean') d[k] = false; });
+          devices.push(d);
+        }
+      } else devices.length = n;
+      selectedUnitIds = selectedUnitIds.filter(x => x <= n);
+      if (!selectedUnitIds.length) selectedUnitIds = [1];
+      selectedUnitId = selectedUnitIds[selectedUnitIds.length - 1];
+      S().groups.forEach(g => { g.ids = g.ids.filter(x => x <= n); });
+      S().schedules.forEach(sc => { if (sc.target.startsWith('D:')) sc.target = 'D:' + sc.target.slice(2).split(',').filter(x => x && Number(x) <= n).join(','); });
+      [S().failIds, S().noResp].forEach(set => [...set].forEach(x => { if (x > n) set.delete(x); }));
+      if (typeof initHardwareView === 'function') initHardwareView();
+      const opts = devices.map(d => `<option value="${d.id}">${d.id}번 ${d.name}</option>`).join('');
+      const ld = document.getElementById('v2-local-dev'); if (ld) ld.innerHTML = opts;
+      const hd = document.getElementById('v2-hist-dev'); if (hd) hd.innerHTML = '<option value="">전체</option>' + devices.map(d => `<option>${d.name}</option>`).join('');
+      saveStateToLocalStorage(); I().save(); window.v2RenderGroups();
+      if (typeof syncPanelFromSelectedDevice === 'function') syncPanelFromSelectedDevice();
+      const ms = measureRender(5);
+      I().refresh();
+      PERF.last.render = Object.assign(PERF.last.render || {}, { [n]: ms });
+      I().log('통신', null, `시험: 장비 수 ${n}대로 바꿈(화면 그리기 ${ms}ms)`);
+      out(`장비 ${n}대: 화면 그리기 ${ms}ms(5번 중 가운데 값)`);
+      return ms;
+    };
+    window.v2PerfReport = function () { return JSON.parse(JSON.stringify(PERF.last)); };
+
+    window.addEventListener('load', function () {
+      // 시험 패널: 성능 측정
+      const box = document.querySelector('.v2-tools');
+      if (box) {
+        const p = document.createElement('div');
+        p.innerHTML = '<h4 style="margin-top:10px">성능 측정(이 페이지 안 흉내, 실제 서버 아님)</h4>' +
+          '<div class="v2-row"><button id="v2-perf-api" onclick="v2PerfApi(200)">API 200번 응답 시간</button><button id="v2-perf-cmd" onclick="v2PerfCommand()">전체 명령 완료 시간</button></div>' +
+          '<div class="v2-row">장비 수 <button onclick="v2ScaleDevices(16)">16대</button><button onclick="v2ScaleDevices(64)">64대</button><button onclick="v2ScaleDevices(128)">128대</button></div>' +
+          '<pre id="v2-perf-out"></pre>';
+        box.appendChild(p);
+      }
+      // API 팝업: 경로 표 + 직접 보내 보기
+      const ep = [['GET', '/api/health', '살아 있는지·게이트웨이·시계·장비 수'], ['GET', '/api/devices?group=&state=&unit=', '장비 목록(그룹·상태 거르기, 그룹 밖은 group=-, unit=F면 °F)'],
+        ['GET', '/api/devices/{id}', '장비 하나'], ['PATCH', '/api/devices/{id}', '장비 제어 → 202 + 명령 번호(처리 중)'],
+        ['POST', '/api/commands', '여러 대 제어 {deviceIds|target, set} → 받아들임·거부 목록'], ['GET', '/api/commands/{id}', '명령 결과(PENDING·DONE·PARTIAL·FAILED)'],
+        ['GET', '/api/status', '운전·정지·통신 불가·에러 수(그룹별·그룹 밖)'], ['GET·POST', '/api/groups', '그룹 목록·만들기'], ['PUT·DELETE', '/api/groups/{name}', '그룹 구성 바꾸기·삭제(장비는 한 그룹에만, 예약에 쓰이면 409)'],
+        ['GET·POST', '/api/schedules', '예약 목록·추가(set=제어 패널 항목, 대상 deviceIds·target)'], ['PATCH·DELETE', '/api/schedules/{no}', '예약 켜기·끄기·삭제'], ['GET', '/api/history?type=&device=&limit=', '이력']];
+      const m = document.createElement('div');
+      m.className = 'v2-modal'; m.id = 'v2-api-modal'; m.hidden = true;
+      m.innerHTML = '<div class="v2-box" style="width:min(980px,94vw)"><h3>API</h3>' +
+        '<div style="font-size:12px;opacity:.8;margin-bottom:6px">페이지 안 가짜 서버(같은 규칙). 권한은 머리글 <code>X-Role: ADMIN|VIEWER</code>. 오류는 <code>{error:{code,message}}</code> — 400 입력 오류 · 403 권한 · 404 없음 · 405 방법 · 409 처리 중/오류 장비/중복 · 423 잠김 · 503 통신 끊김</div>' +
+        '<table><thead><tr><th>방법</th><th>경로</th><th>설명</th></tr></thead><tbody>' + ep.map(([a, b, c]) => `<tr><td>${a}</td><td><code>${b}</code></td><td>${c}</td></tr>`).join('') + '</tbody></table>' +
+        '<div class="v2-row" style="margin-top:10px"><select id="v2-api-method"><option>GET</option><option>PATCH</option><option>POST</option><option>DELETE</option></select>' +
+        '<input id="v2-api-path" value="/api/devices/1" style="flex:1;min-width:240px"><select id="v2-api-role"><option>ADMIN</option><option>VIEWER</option></select><button id="v2-api-send" onclick="v2ApiSend()">보내기</button></div>' +
+        '<textarea id="v2-api-body" rows="3" placeholder=\'본문(JSON), 예: {"setTemp": 22}\'></textarea><pre id="v2-api-out"></pre>' +
+        '<div class="v2-row" style="justify-content:flex-end"><button onclick="v2CloseModal(\'v2-api-modal\')">닫기</button></div></div>';
+      m.addEventListener('click', e => { if (e.target === m) v2CloseModal('v2-api-modal'); });
+      document.body.appendChild(m);
+      const tabAfter = document.getElementById('v2-tab-history');
+      if (tabAfter && tabAfter.parentNode) {
+        const b = document.createElement('div');
+        b.className = 'sidebar-icon-btn'; b.id = 'v2-tab-api'; b.title = 'API 경로·직접 보내 보기';
+        b.setAttribute('onclick', "v2OpenModal('v2-api-modal')");
+        b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:24px;height:24px;margin-bottom:4px;"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg><span>API</span>';
+        tabAfter.parentNode.insertBefore(b, tabAfter.nextSibling);
+      }
+    });
+    window.v2ApiSend = async function () {
+      const method = document.getElementById('v2-api-method').value, path = document.getElementById('v2-api-path').value.trim();
+      const raw = document.getElementById('v2-api-body').value.trim(), role = document.getElementById('v2-api-role').value;
+      const r = await fetch(path, { method, headers: { 'X-Role': role }, body: raw || undefined });
+      const text = await r.text();
+      let shown = text; try { shown = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* 그대로 */ }
+      document.getElementById('v2-api-out').textContent = `${r.status} · ${r.headers.get('X-Response-Time')}ms\n${shown}`;
+    };
+  })();
+  </script>
+
+  <!-- ===== v2 서버 모드(2026-11-30, D-90): 서버 주소(http://localhost:8791/)로 열면 화면이 가벼운 진짜 서버(target/v2_server/server.py)와 주고받음 =====
+       - 서버가 장비 상태의 주인: 0.4초마다 /api/state를 받아 화면을 그림(버전이 바뀌었을 때만)
+       - 화면 조작(적용·그룹·예약·시계·현장 사건·재부팅·응답 없음·통신·오류·장비 수)은 서버 API로 보냄
+       - 파일로 열면 이 블록은 아무것도 하지 않음(페이지 안 흉내 그대로) -->
+  <script>
+  (function () {
+    if (!/^https?:$/.test(location.protocol)) return;
+    const SM = window.__v2server = { on: true, version: -1, syncs: 0, errors: 0, last: 0 };
+    const S = () => window.__v2, I = () => window.__v2i;
+    const dev = id => devices.find(d => d.id === id);
+    const name = id => (dev(id) || {}).name || `#${id}`;
+    const CONTROL = ['status', 'setTemp', 'mode', 'fanSpeed', 'locked'];
+
+    async function call(method, path, body) {
+      // X-Client: 화면 조작임을 알림 → 서버가 이력에 '(API)'를 붙이지 않음(왼쪽 메뉴 API 화면·외부 호출만 '(API)')
+      const r = await fetch(path, { method, headers: { 'X-Role': currentUserRole, 'Content-Type': 'application/json', 'X-Client': 'v2-page' },
+                                    body: body === undefined ? undefined : JSON.stringify(body) });
+      let j = null; try { j = await r.json(); } catch (e) { /* 본문 없음 */ }
+      return { status: r.status, body: j };
+    }
+    window.v2ServerCall = call;
+    const errMsg = r => (r.body && r.body.error && r.body.error.message) || `서버 오류 ${r.status}`;
+
+    function applyState(st) {
+      devices.length = 0; st.devices.forEach(d => devices.push(d));
+      const V = S();
+      [['processing', 'processing'], ['noResp', 'noResp'], ['rebooting', 'rebooting'], ['failIds', 'fail']].forEach(([k, sk]) => {
+        V[k].clear(); (st[sk] || []).forEach(x => V[k].add(x));
+      });
+      V.groups = st.groups; V.schedules = st.schedules; V.history = st.history; V.day = st.day; V.clock = st.clock; V.nextSch = st.nextSch;
+      isGatewayOnline = st.gateway;
+      const cnt = document.getElementById('hdr-net-err-cnt'), icon = document.getElementById('hdr-net-err-icon');
+      if (cnt) cnt.innerText = st.gateway ? '0' : '1';
+      if (icon) icon.classList.toggle('error', !st.gateway);
+      SM.version = st.version;
+    }
+    let syncing = null;
+    async function sync(force) {
+      if (syncing) { await syncing; if (!force) return; }
+      syncing = (async () => {
+        try {
+          const r = await fetch('/api/state', { headers: { 'X-Role': currentUserRole } });
+          const st = await r.json();
+          SM.last = Date.now();
+          if (!force && st.version === SM.version) return;
+          applyState(st);
+          SM.syncs++;
+          if (typeof editedFields === 'undefined' || !editedFields.size) { if (typeof syncPanelFromSelectedDevice === 'function') syncPanelFromSelectedDevice(); }
+          I().refresh(); window.v2RenderGroups(); window.v2RenderSchedules();
+          const hm = document.getElementById('v2-history-modal'); if (hm && !hm.hidden) window.v2RenderHistory();
+          badge();
+        } catch (e) { SM.errors++; badge('서버와 연결이 끊김'); }
+      })();
+      try { await syncing; } finally { syncing = null; }
+    }
+    window.v2ServerSync = sync;
+    // 서버에 쓰는 동안과 그 뒤 동기화까지 '화면 갱신 대기' 표시(시험·탐색은 이 표시가 꺼진 뒤 판정, REQ-UI-001)
+    async function write(fn) {
+      S().renderPending = true;
+      try { return await fn(); } finally { await sync(true); S().renderPending = false; }
+    }
+    function badge(warn) {
+      let b = document.getElementById('v2-server-badge');
+      if (!b) {
+        b = document.createElement('span'); b.id = 'v2-server-badge';
+        b.style.cssText = 'font-size:11px;padding:2px 8px;border-radius:10px;margin-right:8px;background:#dcfce7;color:#166534;white-space:nowrap';
+        const help = [...document.querySelectorAll('button')].find(x => x.innerText.trim() === '도움말');
+        (help && help.parentNode ? help.parentNode.insertBefore(b, help) : document.body.appendChild(b));
+      }
+      b.textContent = warn ? `⚠ ${warn}` : `서버 연결됨 · ${location.host}`;
+      b.style.background = warn ? '#fee2e2' : '#dcfce7'; b.style.color = warn ? '#991b1b' : '#166534';
+    }
+
+    // ---------- 적용(v1 원래 규칙 검사 + 서버로 장비마다 PATCH) ----------
+    window.applyPanelCommands = async function () {
+      const ids = (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).filter(x => x != null).slice();
+      const busy = ids.filter(id => S().processing.has(id) || S().rebooting.has(id));   // 답 1: 처리 중인 장비만 뺌
+      if (busy.length && busy.length === ids.length) return showToast(`${window.__v2busyWhy(busy)}인 장비라 적용할 수 없습니다(${busy.map(name).join(', ')}). 잠시 후 다시 시도하세요.`, true);   // U-20
+      const before = new Map(ids.map(id => [id, { ...dev(id) }]));
+      const msgs = [], realToast = window.showToast;
+      window.showToast = (m, w) => msgs.push([m, w]);
+      try { window.__v2origApply(); } finally { window.showToast = realToast; }
+      busy.forEach(id => Object.assign(dev(id), before.get(id)));
+      const skipNote = window.__v2busyNote(busy);   // 처리 중·재부팅 중을 나눠 부름(U-20)
+      const changed = ids.filter(id => !busy.includes(id) && CONTROL.some(k => before.get(id)[k] !== dev(id)[k]));
+      if (!changed.length) { msgs.forEach(([m, w]) => realToast(m + skipNote, w)); return; }
+      const sets = changed.map(id => { const d = dev(id), b0 = before.get(id), set = {};
+        CONTROL.forEach(k => { if (b0[k] !== d[k]) set[k] = d[k]; });
+        Object.assign(d, b0);   // 화면 값은 되돌리고 서버 값으로 다시 그림
+        return [id, set]; });
+      realToast(`${changed.length}대에 명령을 보냈습니다. 처리 중…${skipNote}`, !!busy.length);
+      await write(async () => {
+        const rs = await Promise.all(sets.map(([id, set]) => call('PATCH', `/api/devices/${id}`, set)));
+        const ok = rs.filter(r => r.status === 202);
+        // 서버에서 이미 처리 중이라 거부된 장비(화면이 아직 '처리 중'을 받기 전에 누른 경우)는 '뺀 장비'로 알림(답 1)
+        const busyLate = rs.map((r, i) => [r, sets[i][0]]).filter(([r]) => r.status === 409 && r.body && r.body.error && r.body.error.code === 'BUSY').map(([, id]) => id);
+        const bad = rs.map((r, i) => [r, sets[i][0]]).filter(([r, id]) => r.status !== 202 && !busyLate.includes(id));
+        const note2 = (skipNote || busyLate.length) ? ` 처리 중이라 뺀 장비: ${busy.concat(busyLate).map(name).join(', ')}.` : '';
+        if (!ok.length) return realToast(bad.length ? `적용하지 못했습니다: ${errMsg(bad[0][0])}${note2}` : `처리 중인 장비라 적용할 수 없습니다.${note2}`, true);
+        // 결과 기다리기(최대 5초)
+        const t0 = Date.now(); let res = [];
+        for (;;) {
+          res = await Promise.all(ok.map(r => call('GET', `/api/commands/${r.body.commandId}`)));
+          if (res.every(r => r.body && r.body.status !== 'PENDING') || Date.now() - t0 > 5000) break;
+          await new Promise(k => setTimeout(k, 150)); await sync();
+        }
+        const failed = res.flatMap(r => (r.body.devices || []).filter(x => x.result === 'FAILED').map(x => x.id)).concat(bad.map(([, id]) => id));
+        const sent = changed.length - busyLate.length;
+        // 건물 전체 끄기로 취소된 장비는 '응답 없음'과 따로 알림(화면 모드와 같게, 2026-12-05)
+        const cancelled = res.flatMap(r => (r.body.devices || []).filter(x => x.result === 'CANCELLED').map(x => x.id));
+        const cn = cancelled.length ? ` ${cancelled.length}대는 건물 전체 끄기로 취소되었습니다(${cancelled.map(name).join(', ')}).` : '';
+        if (failed.length) realToast(`${sent}대 중 ${failed.length}대가 응답하지 않아 적용되지 않았습니다(${failed.map(name).join(', ')}).${cn}${note2}`, true);
+        else if (cancelled.length) realToast(`${sent}대 중${cn}${note2}`, true);
+        else realToast(`${sent}대 적용 완료${note2}`, !!note2);
+      });
+    };
+
+    // ---------- 그룹·예약·시계·현장 사건 → 서버 ----------
+    const sel = () => (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).filter(x => x != null);
+    async function simple(method, path, body, okMsg) {
+      return write(async () => { const r = await call(method, path, body); if (r.status >= 400) showToast(errMsg(r), true); else if (okMsg) showToast(okMsg(r)); return r; });
+    }
+    window.v2SaveGroup = function () {
+      const nm = (document.getElementById('v2-group-name').value || '').trim();
+      return simple('POST', '/api/groups', { name: nm, deviceIds: v2GroupPickIds() }, r => { document.getElementById('v2-group-name').value = ''; v2CheckGroupDevs([]); return `그룹 '${r.body.name}'을 만들었습니다(${r.body.ids.length}대).`; });
+    };
+    window.v2UpdateGroup = nm => simple('PUT', `/api/groups/${encodeURIComponent(nm)}`, { deviceIds: v2GroupPickIds() }, r => `그룹 '${nm}'을 체크한 ${r.body.ids.length}대로 바꿨습니다.`);
+    window.v2DeleteGroup = function (nmArg) {
+      const key = nmArg ? 'G:' + nmArg : (document.getElementById('v2-group-select') || {}).value;
+      if (!key) return showToast('삭제할 그룹을 고르세요.', true);
+      return simple('DELETE', `/api/groups/${encodeURIComponent(key.slice(2))}`, undefined, () => `그룹 '${key.slice(2)}'을 삭제했습니다.`);
+    };
+    window.v2AddSchedule = function () {
+      const f = v2ReadScheduleForm();   // 화면 모드와 같은 입력 읽기(D-92: 대상 장비 고르기, 동작은 제어 패널 항목 전부)
+      if (f.error) return showToast(f.error, true);
+      const b = { name: f.name, days: f.days, time: f.time, set: f.set, target: f.target };
+      return simple('POST', '/api/schedules', b, () => { v2ClearScheduleForm(); return '예약을 추가했습니다.'; });
+    };
+    window.v2ToggleSchedule = no => { const s = S().schedules.find(x => x.no === no); return s && simple('PATCH', `/api/schedules/${no}`, { enabled: !s.enabled }); };
+    window.v2DeleteSchedule = no => simple('DELETE', `/api/schedules/${no}`);
+    window.v2BuildingOff = () => simple('POST', '/api/commands', { target: 'ALL', set: { status: 'STOP' }, emergency: true },
+      r => `건물 전체 끄기: ${r.body.accepted.length}대에 보냈습니다(잠긴·처리 중 장비 포함).`);   // 답 13
+    window.v2Advance = async m => { const r = await simple('POST', '/api/test/clock', { advance: m }); if (r && r.body) v2FireToast(r.body.fired); return r; };
+    window.v2SetClock = async () => { const r = await simple('POST', '/api/test/clock', { day: Number(document.getElementById('v2-set-day').value), time: document.getElementById('v2-set-time').value || '00:00' }); if (r && r.body) v2FireToast(r.body.fired); return r; };
+    const localId = () => Number(document.getElementById('v2-local-dev').value);
+    async function local(id, kind, value, what) {
+      const shown = sel().includes(id), editing = typeof editedFields !== 'undefined' && editedFields.size;
+      // 제어 값(전원·모드·설정 온도·풍량·잠금)만 비교: 실내 온도만 바뀌면 편집 값을 버리지 않음(REQ-LOCAL-003, 화면 모드와 같게 2026-12-01)
+      const ctrl = () => JSON.stringify(['status', 'mode', 'setTemp', 'fanSpeed', 'locked'].map(k => (dev(id) || {})[k]));
+      const before = ctrl();
+      await simple('POST', '/api/test/local', { deviceId: id, kind, value });
+      if (shown && editing && ctrl() !== before) {
+        showToast(`${name(id)}의 값이 장비에서 바뀌어 편집 중인 값을 다시 불러왔습니다.`, true);
+        if (typeof syncPanelFromSelectedDevice === 'function') syncPanelFromSelectedDevice();
+      }
+    }
+    window.v2LocalTemp = (delta, idArg) => local(idArg || localId(), 'temp', delta);
+    window.v2LocalPower = (on, idArg) => local(idArg || localId(), 'power', !!on);
+    window.v2RoomTemp = (delta, idArg) => local(idArg || localId(), 'room', delta);
+    window.v2Reboot = idArg => simple('POST', '/api/test/reboot', { deviceId: idArg || localId() });
+    window.v2SetFail = (on, idArg) => simple('POST', '/api/test/fail', { deviceId: idArg || localId(), on: !!on });
+    // v1 원래 시험 도구도 서버로(화면 표시는 원래 함수가 하고 상태는 서버 값으로 덮음)
+    const origGateway = window.setGatewayState;
+    window.setGatewayState = online => { origGateway(online); return simple('POST', '/api/test/gateway', { online: !!online }); };
+    window.injectSelectedError = code => simple('POST', '/api/test/error', { deviceId: selectedUnitId, code });
+    window.clearSelectedError = () => simple('POST', '/api/test/error', { deviceId: selectedUnitId, code: null });
+    const localScale = window.v2ScaleDevices;
+    window.v2ScaleDevices = async n => { await simple('POST', '/api/test/scale', { n }); return localScale(n); };
+    const origReset = window.resetSimulatorState;
+    window.resetSimulatorState = async function (...a) { await call('POST', '/api/test/reset', { n: 16 }); return origReset.apply(this, a); };
+
+    window.addEventListener('load', function () {
+      if (window.__vccs) window.__vccs.applyPanelCommands = window.applyPanelCommands;
+      badge();
+      sync(true);
+      setInterval(() => sync(false), 400);
+    });
+  })();
+  </script>
+
 </body>
 </html>

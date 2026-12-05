@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import math
+import json
 import re
 from collections import Counter, defaultdict
 
@@ -101,7 +102,9 @@ def context(rec: dict) -> tuple:
     if name != "select_card":
         n = len(b["selected"])
         cond += [f"선택 {'0' if n == 0 else '1' if n == 1 else '여럿'}", "대상:" + "·".join(_flags(devs, b["selected"]) or ["보통"])]
-    return (name, tuple(sorted(args.items())), tuple(cond))
+    # v2 동작 인자(장비 목록·요일·바꿀 값)는 목록·사전이라 글로 바꿔 묶음(2026-12-03 AI 확인용 시험에서 멈췄음)
+    items = tuple(sorted((k, json.dumps(v, ensure_ascii=False, sort_keys=True) if isinstance(v, (list, dict)) else v) for k, v in args.items()))
+    return (name, items, tuple(cond))
 
 
 def change_sig(rec: dict) -> tuple:
@@ -191,8 +194,11 @@ def _change_sig(rec: dict) -> tuple:
         out.append(f"내부 값은 그대로인데 카드 {len(changed_cards - changed_dev)}장 바뀜")
     if bs_["overview"] != as2["overview"] and not changed_dev:
         out.append("내부 값은 그대로인데 요약 수 바뀜")
-    toasts = [t["text"] for t in rec.get("toasts") or []]
-    out.append("안내: " + (re.sub(r"\d+", "N", toasts[-1]) if toasts else "없음"))
+    # 그 단계의 안내를 모두(차례대로, 같은 글 되풀이는 한 번) 보여 줌. 2026-12-05 점검: 마지막 안내만 보여 줘서,
+    # 같은 단계 앞쪽의 '일부만 적용'·'그룹 삭제' 안내를 기준 밖 검토 AI가 못 보고 '안내가 없다'는 헛의심을 냈음
+    toasts = [re.sub(r"\d+", "N", t["text"]) for t in rec.get("toasts") or []]
+    toasts = [t for k, t in enumerate(toasts) if k == 0 or t != toasts[k - 1]]
+    out.append("안내: " + (" / ".join(toasts) if toasts else "없음"))
     if rec.get("page_errors"):
         out.append("페이지 오류")
     return tuple(out) or ("변화 없음",)

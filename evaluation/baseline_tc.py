@@ -69,13 +69,20 @@ def evaluate(folder: Path, clean_result: dict | None = None) -> dict:
     not_clean = [t for t in PRODUCT_TCS if clean_r.get(t) != "passed"]  # 고친 판에서도 실패하는 TC는 아무것도 못 잡음(결과에 적음)
     caught_tcs = [t for t in PRODUCT_TCS if clean_r.get(t) == "passed" and var_r.get(t) == "failed"]
     minus = minus_variants(folder, spec)
-    found = {}
+    found, minus_err = {}, []
     for t in caught_tcs:
         for did, mp in minus.items():
-            if run_tcs(mp, [t]).get(t) == "passed":
+            try:
+                back = run_tcs(mp, [t]).get(t) == "passed"
+            except TcRunError as e:
+                # 결함 하나 되돌린 판에서 시험 명령이 실패해도 나머지 짝은 계속 봄(2026-12-05 전체 점검). 이 짝은 '못 가림'으로 따로 남김 —
+                # 기준선(고정 TC)이 덜 찾은 것처럼 보일 수 있어 결과표에 그 수를 적음
+                minus_err.append({"defect_id": did, "tc": t, "error": str(e)[:200]})
+                continue
+            if back:
                 found.setdefault(did, []).append(t)
     res = {"variant": spec["variant_id"], "clean": clean_r, "variant_result": var_r, "caught_tcs": caught_tcs,
-           "tc_failing_on_clean": not_clean,
+           "tc_failing_on_clean": not_clean, "minus_errors": minus_err,
            "defects": [{"defect_id": d["defect_id"], "layer": d.get("layer"), "group": d.get("group"),
                         "found_by": found.get(d["defect_id"])} for d in spec["defects"]]}
     (folder / "baseline_tc.json").write_text(json.dumps(res, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -92,7 +99,8 @@ def main(argv=None) -> int:
         r = evaluate(Path(f).resolve(), clean_r)
         got = sum(1 for d in r["defects"] if d["found_by"])
         print(f"{r['variant']}: " + (f"시험 명령 실패 — {r['failed']}" if r.get("failed") else
-                                     f"고정 TC 7개가 잡은 결함 {got}/{len(r['defects'])} · 실패한 TC {r['caught_tcs']}"))
+                                     f"고정 TC 7개가 잡은 결함 {got}/{len(r['defects'])} · 실패한 TC {r['caught_tcs']}"
+                                     + (f" · 못 가린 짝 {len(r['minus_errors'])}개(시험 명령 실패)" if r.get("minus_errors") else "")))
     return 0
 
 

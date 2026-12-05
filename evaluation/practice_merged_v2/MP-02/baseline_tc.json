@@ -1,0 +1,38 @@
+{
+ "variant": "MP-02",
+ "clean": {
+  "test_tc_mode_001_heat_mode_and_temp_apply": "passed",
+  "test_tc_mode_002_fan_mode_temp_disabled": "passed",
+  "test_tc_mode_003_dry_mode_then_cool_reactivation": "passed",
+  "test_tc_lock_001_all_devices_full_inspection": "passed",
+  "test_tc_err_001_ch05_fault_injection_control_block": "passed",
+  "test_tc_int_002_multi_select_batch_control": "passed",
+  "test_tc_temp_001_upper_limit_boundary": "passed"
+ },
+ "variant_result": {
+  "test_tc_mode_001_heat_mode_and_temp_apply": "passed",
+  "test_tc_mode_002_fan_mode_temp_disabled": "passed",
+  "test_tc_mode_003_dry_mode_then_cool_reactivation": "passed",
+  "test_tc_lock_001_all_devices_full_inspection": "passed",
+  "test_tc_err_001_ch05_fault_injection_control_block": "passed",
+  "test_tc_int_002_multi_select_batch_control": "passed",
+  "test_tc_temp_001_upper_limit_boundary": "passed"
+ },
+ "caught_tcs": [],
+ "tc_failing_on_clean": [],
+ "minus_errors": [],
+ "defects": [
+  {
+   "defect_id": "DV-08-a",
+   "layer": "1층",
+   "group": "바",
+   "found_by": null
+  },
+  {
+   "defect_id": "DV-09-a",
+   "layer": "1층",
+   "group": "다",
+   "found_by": null
+  }
+ ]
+}

@@ -23,8 +23,17 @@ LAYERS = ("1층", "2층", "기준 밖")
 # 사람이 채우는 파일(본 평가 뒤). 없으면 '사람 판정 전'으로 표시합니다.
 HUMAN = ROOT / "evaluation" / "results" / "사람_판정.yaml"   # {실행ID: {신고ID: {판정: 진짜 결함|잘못된 신고, 묶음: …}}}
 MISSED = ROOT / "evaluation" / "results" / "놓친원인.yaml"   # {"판/결함/방식": 가|나|다|라}
-MISS_NAME = {"못 감": "못 감(그 조작·조건까지 가지 않아 증상이 안 남)", "못 알아봄": "못 알아봄(증상은 났지만 규칙이 없거나 AI가 '설명됨'으로 봄)",
-             "확인에서 빠짐": "확인에서 빠짐(찾았지만 다시 해 보기 실패·확인 상한)", "묻힘": "묻힘(알려진 결함과 겉모습이 같음)"}
+# 놓친 원인(D-100 4분류, 2026-12-02 이름 맞춤): 열쇠는 옛 이름 그대로(사람이 적은 놓친원인.yaml과 맞음)
+MISS_NAME = {"못 감": "도달 못 함(그 조작·조건까지 가지 않아 증상이 안 남)",
+             "못 알아봄": "도달했지만 감지 못 함(증상은 났지만 규칙이 없거나 AI가 '설명됨'으로 봄)",
+             "확인에서 빠짐": "재현 실패(찾았지만 새 창 다시 해 보기 실패·확인 상한)",
+             "실행 무효": "실행 무효(그 판의 실행이 유효하지 않음: 인프라·AI 실패·예산 중단)",
+             "묻힘": "묻힘(알려진 결함과 겉모습이 같음, v1 원본에만)"}
+# AI 기여 나누기(D-100 보완 1): 찾은 신고가 어느 부분에서 나왔나
+SOURCE_NAME = {"공통": "공통 탐색(두 방식이 같은 코드 조합·비교 틀)", "AI 방향": "실행 중 AI가 고른 방향(탐색 설계관의 차터·위험 가설·관계 가설)",
+               "의미": "의미 판정(AI가 안내 문구의 뜻을 판정)", "기준 밖": "기준 밖 검토(AI)", "상식 규칙": "AI가 제안·사람이 승인한 상식 규칙",
+               "걷기": "무작위 길게 누르기(코드)", "규칙 밖 탐색": "규칙 밖 탐색관의 의심(AI, 규칙 카드 없이 요구사항·화면으로 봄)",
+               "규칙 밖 방향": "규칙 밖 탐색관이 고른 방향(그 AI의 탐색 계획에서 판정 코드가 잡음)", "모름": "알 수 없음"}
 # 결함 묶음(D-23) 글자 → 쉬운 이름. 표에는 이름만 씁니다.
 GROUP_NAME = {"가": "범위·단위", "나": "차단", "다": "대상·적용", "라": "표시", "마": "안내·문구", "바": "유지·일치", "밖": "규칙 밖"}
 gname = lambda g: GROUP_NAME.get(g, g or "-")
@@ -64,6 +73,46 @@ def variant_folder(target: str) -> Path | None:
     return folder if (folder / "spec.json").exists() else None
 
 
+_SRC_CACHE: dict = {}
+
+
+def issue_source(run_id: str, issue_id: str) -> str:
+    """신고 하나가 어느 부분에서 나왔나(SOURCE_NAME 열쇠). 실행 원장의 신고 종류와, 증거 단계가 속한 탐색 계획 번호로 정함."""
+    if run_id not in _SRC_CACHE:
+        rd = ROOT / "runs" / run_id
+        led = json.loads((rd / "ledger.json").read_text(encoding="utf-8"))
+        ch = {}
+        sp = rd / "steps.jsonl"
+        if sp.exists():
+            for ln in sp.read_text(encoding="utf-8").splitlines():
+                if ln.strip():
+                    r = json.loads(ln)
+                    ch.setdefault(r.get("id"), r.get("charter_id"))
+        out_ids = {x["id"] for x in ((led.get("outside") or {}).get("suspects") or [])}
+        _SRC_CACHE[run_id] = ({f["id"]: f for f in led.get("found", [])}, out_ids, ch)
+    found, out_ids, ch = _SRC_CACHE[run_id]
+    if issue_id in out_ids:
+        return "규칙 밖 탐색" if str(issue_id).startswith("F-") else "기준 밖"
+    f = found.get(issue_id) or {}
+    if f.get("kind") == "semantic":
+        return "의미"
+    if f.get("kind") == "common_rule":
+        return "상식 규칙"
+    cid = f.get("charter_id") or next((ch.get(e) for e in reversed(f.get("evidence") or []) if ch.get(e)), None)
+    if not cid:
+        return "모름"
+    base = cid.split(":")[0]
+    if base.startswith("CH-F"):
+        return "규칙 밖 방향"   # 규칙 밖 탐색관이 낸 탐색 계획에서 판정 코드가 잡은 것(D-117)
+    if base.startswith(("CH-A", "FA")):
+        return "AI 방향"
+    if base.startswith("CH-W"):
+        return "걷기"
+    if base.startswith(("CH-C", "CH-S", "CH-T", "CH-M", "CH-V", "CH-IM", "PB-", "PB2-", "CH-SKELETON")):
+        return "공통"
+    return "AI 방향" if ":" in cid else "모름"   # 그 밖의 관계 가설 번호는 탐색 설계관이 낸 것
+
+
 def load_match(run_id: str, folder: Path) -> dict:
     spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
     f = ROOT / "runs" / run_id / f"match_{spec['variant_id']}.json"
@@ -99,7 +148,8 @@ def cp_interval(k: int, n: int, conf: float = 0.95) -> tuple[float, float]:
 def consolidate(a: dict) -> None:
     """같은 판을 여러 번 돌린 방식의 '찾음'을 다수결로 정함(분석 계획 2-2: 3번 중 2번 이상). 1번만 돌린 판은 1번 찾으면 찾음."""
     for key in set(a["hits"]) | set(a["miss_d"]):
-        tries, hits = a["tries"][key[0]], a["hits"].get(key, 0)
+        # 분모는 계획한 횟수(무효·실패 실행 포함, 2026-12-05 전체 점검 C4: 예전엔 유효 실행 수라 3번 중 2번이 무효면 1번 찾음도 '찾음')
+        tries, hits = max(a["tries"][key[0]], a.get("planned", {}).get(key[0], 0)), a["hits"].get(key, 0)
         if hits * 2 > tries:
             a["defects"][key] = {**a["found_d"][key], "hits": f"{hits}/{tries}"}
         else:
@@ -114,13 +164,16 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
     arms = defaultdict(lambda: {"defects": {}, "ran": set(), "issues": 0, "matched": 0, "dup": 0, "unmatched": 0, "known": 0,
                                 "outside_total": 0, "outside_matched": 0, "q_pointed": 0, "cost": 0.0, "coverage": [], "load": [], "runs": 0, "clean_fa": [], "rows": [],
                                 "tries": defaultdict(int), "hits": {}, "found_d": {}, "miss_d": {}, "by_seed": defaultdict(int),
-                                "seed_found": defaultdict(set), "seed_ran": set()})  # 씨앗별 찾은 결함(짝 비교, 5-15)
+                                "seed_found": defaultdict(set), "seed_ran": set(), "src": {}, "invalid": set(), "planned": defaultdict(int)})  # 씨앗별 찾은 결함(짝 비교, 5-15), 출처·무효 실행
     defects_all = {}
     tc_done = {}
     res_author = {}  # 판 → 출제 모델(시험 문제판만)
     not_done = []  # 분석 계획 v2 4절: 모든 일은 '끝남' 또는 '실패'로 결과표에 남김(빼지 않음)
     for job in plan["jobs"]:
         if job["status"] != "끝남" or not job.get("run_id"):
+            vname = str(job["target"]).rstrip("/").split("/")[-2] if "/" in str(job["target"]) else str(job["target"])
+            arms[job["arm"]]["invalid"].add(vname)
+            arms[job["arm"]]["planned"][vname] += 1
             not_done.append({"job": job["job"], "arm": job["arm"], "target": job["target"], "seed": job.get("seed"),
                              "status": job["status"], "why": (job.get("fail_reason") or str(job.get("error") or ""))[:120]})
             continue
@@ -138,6 +191,7 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
         if job["target"] == "clean":
             fa = [f for f in led.get("found", []) if not f.get("known_issue")]
             a["clean_fa"].append({"run": job["run_id"], "false_alarms": len(fa), "outside": len(outside),
+                                  "outside_repro2": sum(1 for s in outside if (s.get("repro") or {}).get("reproduced") == 2),
                                   "ids": [f["id"] for f in fa]})
             continue
         if folder is None:
@@ -153,11 +207,16 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
                 au = d0.get("author_model") or spj.get("author_model")
                 res_author[(m["variant"], d0["defect_id"])] = au if au and not str(au).startswith("섞임") else "claude-opus-5-5"
         a["tries"][m["variant"]] += 1
+        a["planned"][m["variant"]] += 1
         a["seed_ran"].add((m["variant"], job.get("seed")))
         for d in m["defects"]:
             key = (m["variant"], d["defect_id"])
             defects_all.setdefault(key, d)
             if d.get("found_by"):
+                try:
+                    a["src"].setdefault(key, set()).add(issue_source(job["run_id"], d["found_by"]))
+                except (OSError, ValueError):
+                    a["src"].setdefault(key, set()).add("모름")
                 a["hits"][key] = a["hits"].get(key, 0) + 1
                 a["found_d"].setdefault(key, d)
                 a["seed_found"][job.get("seed")].add(key)
@@ -181,9 +240,8 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
     if with_tc and tc_done:
         t = arms["baseline_tc"]
         for v, r in tc_done.items():
+            not_done += tc_not_done(v, r)
             if r.get("failed"):  # 시험 명령 실패: '실패'로 남김(분석 계획 v2 5-12)
-                not_done.append({"job": f"TC-{v}", "arm": "baseline_tc", "target": v, "seed": None, "status": "실패",
-                                 "why": r["failed"][:120]})
                 continue
             t["ran"].add(v)
             for d in r["defects"]:
@@ -220,7 +278,8 @@ def render(res: dict) -> str:
          "- 분모는 그 방식으로 **실제로 돌려 본 판**의 결함만 셉니다. 아직 안 돌려 본 판은 '안 돌림'으로 적고 점수에 넣지 않습니다.",
          "- P1 기준 = P1과 같은 기준으로 본 결함, 추가 기준 = 안내 문구 등 P3에서 더 본 결함, 규칙 밖 = 규칙 카드로는 판정하지 않는 결함입니다.",
          "- 모든 숫자는 실행 기록에서 프로그램이 만든 것입니다(손으로 옮기지 않음). 용어는 `docs/용어풀이.md`.", "",
-         "- 같은 판을 여러 번 돌린 방식('탐색 중 AI 미호출'은 사본마다 3번)은 **3번 중 2번 이상 찾은 결함만 '찾음'**으로 셉니다(다수결, 분석 계획 v2 5-5). 칸의 '2/3'은 3번 중 찾은 횟수입니다.",
+         "- 같은 판을 여러 번 돌린 방식(v1 본 평가는 'AI 미호출', v2 본 평가는 'AI 호출'이 사본마다 3번)은 **3번 중 2번 이상 찾은 결함만 '찾음'**으로 셉니다(다수결). "
+         "분모는 계획한 횟수라 무효·실패 실행이 있어도 2번 이상이어야 합니다. 칸의 '2/3'은 3번 중 찾은 횟수입니다.",
          "- 두 방식 모두 **본 평가 전에 AI가 만든 공통 시험 축**(무엇을 어떤 조건에서 눌러 볼지 목록)을 똑같이 씁니다. '탐색 중 AI 미호출'은 'AI가 전혀 없는 방식'이 아닙니다.",
          "- 찾은 비율 옆 대괄호는 **참고용** 정확 이항 구간(95%)입니다. 결함끼리 서로 상관없다는 가정이 필요하고 상관은 반영하지 않았습니다. 주 결과는 '찾은 수 / 시험한 수'와 사본별 표입니다.", "",
          ] + tested_section(res) + by_board_section(res, den) + not_done_section(res) + [
@@ -270,10 +329,11 @@ def render(res: dict) -> str:
         lost = [k for k in both if arms["code_only"]["defects"].get(k, {}).get("found_by") and not arms["ai_team"]["defects"].get(k, {}).get("found_by")]
         L += ["", "## 4. AI가 보탠 것(두 방식을 모두 돌려 본 판만 비교)", "",
               "- 비교한 판: " + (", ".join(f"{v}({compare_kind(arms, v)})" for v in sorted({k[0] for k in both})) or "없음"),
-              "- '같은 조건 비교(3 대 3)' = 두 방식 모두 3번 돌려 다수결로 견줌. '예비 비교' = 'AI 호출'이 1번뿐이라 운과 AI 효과를 가르지 못함(분석 계획 v2 5-6).",
+              "- '같은 조건 비교(3 대 3)' = 두 방식 모두 3번 돌려 다수결로 견줌. '예비 비교' = 한쪽이 1번뿐이라 운과 AI 효과를 가르지 못함. "
+              "v2 본 평가는 'AI 미호출'이 1번이라 늘 예비 비교이고, 주 비교는 아래 '씨앗 1끼리 짝 비교'(분석 계획 v2판 5-6).",
               f"- 탐색 중 AI 호출일 때만 찾은 결함 {len(share)}개: " + (", ".join(f"{v}/{d}" for v, d in share) or "없음"),
               f"- 탐색 중 AI 미호출로는 찾았는데 AI 호출일 때 놓친 결함 {len(lost)}개: " + (", ".join(f"{v}/{d}" for v, d in lost) or "없음")]
-        # 2026-11-29(D-79, 결과 전): 씨앗 1끼리 짝 비교(보조). 씨앗이 같으면 공통 앞부분(약 4,900동작)이 똑같아
+        # 2026-11-29(D-79, 결과 전): 씨앗 1끼리 짝 비교(v1 보조, v2 주 비교 D-100). 씨앗이 같으면 공통 앞부분(v1 약 4,900·v2 약 2,980동작)이 똑같아
         # 차이는 그 뒤 구간(AI 설계 vs 무작위 누르기)과 AI 판정에서만 생김. '예비 비교'(AI 1번 vs 다수결 3번)를 보완
         pair = sorted({v for (v, sd) in arms["ai_team"]["seed_ran"] if sd == 1 and (v, 1) in arms["code_only"]["seed_ran"]})
         if pair:
@@ -287,8 +347,9 @@ def render(res: dict) -> str:
                   f"둘 다 {len(ai1 & co1)}개 · AI 호출만 {len(ai1 - co1)}개 · AI 미호출만 {len(co1 - ai1)}개"]
     cfa = [r for a in arms.values() for r in a["clean_fa"]]
     if cfa:
-        L += ["", "## 5. 고친 판에서 나온 잘못된 신고(0이어야 좋음)", "", "| 실행 | 신고(알려진 결함 제외) | 규칙 밖 의심 |", "|---|---|---|"]
-        L += [f"| {r['run']} | {r['false_alarms']} | {r['outside']} |" for r in cfa]
+        L += ["", "## 5. 고친 판에서 나온 잘못된 신고(0이어야 좋음)", "", "| 실행 | 신고(알려진 결함 제외) | 규칙 밖 의심(2번 중 2번 재현 / 전체) |", "|---|---|---|"]
+        L += [f"| {r['run']} | {r['false_alarms']} | {r.get('outside_repro2', 0)} / {r['outside']} |" for r in cfa]
+        L += ["", "- 합격 기준 ②의 잘못된 신고 = 신고 + 2번 중 2번 재현된 규칙 밖 의심(2026-12-06 사용자 결정, D-124)."]
     L += ["", "## 6. 심은 결함과 안 맞은 신고(사람이 판단: 새로 찾은 진짜 결함인지, 잘못된 신고인지)", ""]
     um = [(x, r) for x, a in arms.items() for r in a["rows"] if r.get("defect") is None and not r["status"].startswith("알려진")]
     L += [f"- {an(x)} {r['run']} {r['issue']} ({r.get('rule_id')}): {r['status']}" for x, r in um] or ["- 없음"]
@@ -305,9 +366,40 @@ def render(res: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+def contribution_section(arms: dict, den: list) -> list[str]:
+    """8-1. 'AI 호출'이 찾은 결함이 어느 부분에서 나왔나(D-100 보완 1). 표현: '같은 탐색 바탕 위에서 실행 중 AI가 방향을 고른 추가 효과'."""
+    if "ai_team" not in arms:
+        return []
+    a, c = arms["ai_team"], arms.get("code_only")
+    L = ["", "### 8-1. AI 기여 나눠 보기('AI 호출'이 찾은 결함의 출처)", "",
+         "- 같은 결함을 여러 실행에서 찾았으면 출처를 모두 적습니다. '공통 탐색'은 두 방식이 똑같이 돌리는 부분이라, 그것만으로 찾은 결함은 AI 효과가 아닙니다.",
+         "- 'AI 호출만 찾음' = 'AI 미호출'은 같은 판에서 못 찾은 결함입니다. 이것이 '같은 탐색 바탕 위에서 실행 중 AI가 방향을 고른 추가 효과'의 후보입니다.", "",
+         "| 출처 | 'AI 호출'이 찾은 결함 | 그중 'AI 호출만 찾음' |", "|---|---|---|"]
+    found = [k for k in den if a["defects"].get(k, {}).get("found_by")]
+    only = {k for k in found if c and k[0] in c["ran"] and not c["defects"].get(k, {}).get("found_by")}
+    for s, name in SOURCE_NAME.items():
+        n = [k for k in found if s in a["src"].get(k, set())]
+        if n:
+            L.append(f"| {name} | {len(n)} | {sum(1 for k in n if k in only)} |")
+    ai_only_src = [k for k in only if a["src"].get(k, set()) & {"AI 방향", "의미", "기준 밖", "상식 규칙", "규칙 밖 탐색", "규칙 밖 방향"}
+                   and "공통" not in a["src"].get(k, set())]
+    # 판정 코드가 놓친 것을 AI가 받친 수(D-117, 분석 계획 초안 5절 11): 출처가 규칙 카드 없이 본 AI 의심뿐인 결함
+    # (규칙 밖 탐색관 의심·기준 밖 검토). 이런 결함은 판정 코드가 어느 실행에서도 신고하지 않은 것
+    no_rule = {"규칙 밖 탐색", "기준 밖"}
+    backed = sorted(k for k in found if a["src"].get(k) and a["src"][k] <= no_rule)
+    backed_f = [k for k in backed if "규칙 밖 탐색" in a["src"][k]]
+    L += ["", f"- 'AI 호출만 찾음' {len(only)}개 중 AI가 들어간 부분에서만 나온 것 {len(ai_only_src)}개: " +
+          (", ".join(f"{v}/{d}" for v, d in sorted(ai_only_src)) or "없음") +
+          ". 나머지는 공통 탐색에서 나왔지만 'AI 미호출' 실행에서는 안 나온 것(같은 판·같은 씨앗이어도 앞 실행의 상태·확인 상한 차이).",
+          f"- **판정 코드가 놓친 것을 규칙 없이 본 AI가 받친 수**: {len(backed)}개(그중 규칙 밖 탐색관 {len(backed_f)}개): " +
+          (", ".join(f"{v}/{d}" for v, d in backed) or "없음") +
+          ". 판정 코드(규칙 카드)는 어느 실행에서도 신고하지 않았고, 규칙 카드 없이 요구사항·화면을 본 AI의 의심만 이 결함을 짚은 것. 사람 판단 전 '의심'이며, 짝짓기는 재현 스크립트로 함."]
+    return L
+
+
 def compare_kind(arms: dict, variant: str) -> str:
     n_ai, n_code = arms["ai_team"]["tries"].get(variant, 0), arms["code_only"]["tries"].get(variant, 0)
-    return "같은 조건 비교(3 대 3)" if n_ai >= 3 and n_code >= 3 else f"예비 비교({n_code} 대 {n_ai})"
+    return "같은 조건 비교(3 대 3)" if n_ai >= 3 and n_code >= 3 else f"예비 비교(AI 미호출 {n_code}번 대 AI 호출 {n_ai}번)"
 
 
 def tested_section(res: dict) -> list[str]:
@@ -356,15 +448,43 @@ def by_board_section(res: dict, den: list) -> list[str]:
     return L + [""]
 
 
+def tc_not_done(v: str, r: dict) -> list[dict]:
+    """고정 TC 기준선에서 끝나지 않은 것. ① 시험 명령 실패 = 그 판 전체 '실패'(분석 계획 v2 5-12)
+    ② 결함 하나 되돌린 판에서 시험 명령 실패 = 그 결함만 '못 가림'(2026-12-05 전체 점검: 기준선 계산은 멈추지 않고,
+    고정 TC가 덜 찾은 것처럼 보일 수 있어 결과표에 적음)."""
+    if r.get("failed"):
+        return [{"job": f"TC-{v}", "arm": "baseline_tc", "target": v, "seed": None, "status": "실패", "why": r["failed"][:120]}]
+    errs = r.get("minus_errors") or []
+    if not errs:
+        return []
+    ids = sorted({x["defect_id"] for x in errs})
+    return [{"job": f"TC-{v}-되돌린 판", "arm": "baseline_tc", "target": v, "seed": None, "status": "일부 못 가림",
+             "why": f"결함 하나 되돌린 판에서 시험 명령 실패 {len(errs)}짝(결함 {', '.join(ids)}) — 이 결함을 고정 TC가 잡았는지 못 가림"[:200]}]
+
+
+def run_state(why: str, status: str = "실패") -> str:
+    """실행 상태 이름(D-100 보완 4, docs/v2/합격기준_해석표_초안.md 4절): 유효 / 인프라 실패 / AI 실패 / 예산 중단.
+    아직 안 돈 일('대기'·'도는 중')은 실패가 아니라 '안 돎'(2026-12-05 연습 잇기에서 '대기'가 '인프라 실패'로 보이던 것)."""
+    if status == "대기" or str(status).startswith("도는 중"):
+        return "안 돎"
+    w = why or ""
+    if "AI 호출 실패" in w or "한도" in w or "로그인" in w:
+        return "AI 실패"
+    if "예산" in w or "사용량" in w:
+        return "예산 중단"
+    return "인프라 실패"
+
+
 def not_done_section(res: dict) -> list[str]:
     nd = res.get("not_done") or []
     if not nd:
         return []
-    L = ["## 끝나지 않은 일(실패·안 돎 — 결과에서 빼지 않고 적음, 분석 계획 v2 4절)", "", "| 일 | 방식 | 판 | 씨앗 | 상태 | 이유 |",
-         "|---|---|---|---|---|---|"]
+    L = ["## 끝나지 않은 일(실패·안 돎 — 결과에서 빼지 않고 적음, 분석 계획 v2 4절)", "",
+         "- 실행 상태: 유효(결과에 넣음) / 인프라 실패 / AI 실패 / 예산 중단(넣지 않고 여기 적음) / 안 돎(아직 돌리지 않은 일). 실패를 '0건 찾음'으로 세지 않습니다.", "",
+         "| 일 | 방식 | 판 | 씨앗 | 상태 | 실행 상태 | 이유 |", "|---|---|---|---|---|---|---|"]
     for j in nd:
         board = j["target"].split("/")[-2] if "/" in j["target"] else j["target"]
-        L.append(f"| {j['job']} | {ARM.get(j['arm'], j['arm'])} | {board} | {j['seed']} | {j['status']} | {j['why'].replace('|', '/')} |")
+        L.append(f"| {j['job']} | {ARM.get(j['arm'], j['arm'])} | {board} | {'-' if j['seed'] is None else j['seed']} | {j['status']} | {run_state(j['why'], j['status'])} | {j['why'].replace('|', '/')} |")
     return L + [""]
 
 
@@ -419,6 +539,8 @@ def extra_sections(res: dict, den: list) -> list[str]:
             key = f"{k[0]}/{k[1]}/{x}"
             if key in missed:
                 cause = MISS_NAME.get(str(missed[key]), str(missed[key])) + "(사람)"
+            elif k[0] in a.get("invalid", set()):
+                cause = MISS_NAME["실행 무효"] + " · 같은 판의 다른 실행이 실패로 끝남"
             elif d.get("pointed_by_question"):
                 cause = MISS_NAME["못 알아봄"] + f" · 규칙 질문 {d['pointed_by_question']}이 자리를 짚음"
             elif d.get("near_miss"):
@@ -428,6 +550,7 @@ def extra_sections(res: dict, den: list) -> list[str]:
             L.append(f"| {an(x)} | {k[0]} | {k[1]} | {gname(allk[k].get('group'))} | {cause} |")
     if not n_miss:
         L.append("| - | - | - | - | 놓친 결함 없음 |")
+    L += contribution_section(arms, den)
     L += ["", "## 9. 자동 등록해도 되는 묶음", "",
           f"- 규칙(본 평가 전에 정함, D-46): 결함 묶음마다 심은 결함과 맞은 신고가 {AUTO_MIN}건 이상이고 잘못된 신고가 0건이면 '자동 등록 후보', "
           "그 밖은 '사람 확인 필요'. 신고는 모두 다시 해 보기 2번 중 2번 일어난 것이라 따로 보지 않습니다.",

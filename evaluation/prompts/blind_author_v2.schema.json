@@ -1,0 +1,166 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "블라인드 출제자 출력",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "variants"
+ ],
+ "properties": {
+  "variants": {
+   "type": "array",
+   "minItems": 1,
+   "maxItems": 6,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "variant_id",
+     "defects"
+    ],
+    "properties": {
+     "variant_id": {
+      "type": "string"
+     },
+     "defects": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "defect_id",
+        "type",
+        "severity",
+        "summary",
+        "patches",
+        "observe"
+       ],
+       "properties": {
+        "defect_id": {
+         "type": "string"
+        },
+        "type": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 22
+        },
+        "severity": {
+         "enum": [
+          "Critical",
+          "Major",
+          "Comment"
+         ]
+        },
+        "summary": {
+         "type": "string"
+        },
+        "patches": {
+         "type": "array",
+         "minItems": 1,
+         "maxItems": 3,
+         "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "search",
+           "replace"
+          ],
+          "properties": {
+           "search": {
+            "type": "string"
+           },
+           "replace": {
+            "type": "string"
+           }
+          }
+         }
+        },
+        "observe": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "steps",
+          "what_differs"
+         ],
+         "properties": {
+          "what_differs": {
+           "type": "string"
+          },
+          "steps": {
+           "type": "array",
+           "minItems": 1,
+           "maxItems": 40,
+           "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+             "name"
+            ],
+            "properties": {
+             "name": {
+              "enum": [
+               "api",
+               "apply",
+               "apply_nowait",
+               "building_off",
+               "clock_advance",
+               "clock_set",
+               "group_create",
+               "group_delete",
+               "hist_filter",
+               "local_power",
+               "local_temp",
+               "pick_state",
+               "quick_power",
+               "reboot",
+               "refresh",
+               "room_temp",
+               "schedule_create",
+               "schedule_delete",
+               "schedule_toggle",
+               "select_card",
+               "set_fail",
+               "set_fan",
+               "set_lock",
+               "set_mode",
+               "set_power",
+               "setup_clear_error",
+               "setup_error",
+               "setup_gateway",
+               "setup_role",
+               "state_filter",
+               "switch_unit",
+               "temp_down",
+               "temp_up",
+               "toggle_multi",
+               "wait"
+              ]
+             },
+             "args": {
+              "type": "object"
+             }
+            }
+           }
+          }
+         }
+        },
+        "hard": {
+         "enum": [
+          "조건 3개 이상",
+          "누적·긴 순서",
+          "규모",
+          "두 길 비교",
+          "섞인 상태"
+         ],
+         "description": "어려운 결함 출제(D-51)일 때만: 왜 사람이 찾기 어려운지의 갈래"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

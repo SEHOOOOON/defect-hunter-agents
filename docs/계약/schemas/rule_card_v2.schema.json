@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "규칙 카드 v2(기준 정리관 출력, 사람 승인)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "rules",
+    "questions"
+  ],
+  "properties": {
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "source",
+          "template",
+          "params",
+          "check",
+          "layer"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^R-[A-Z0-9-]+$"
+          },
+          "source": {
+            "type": "string"
+          },
+          "template": {
+            "enum": [
+              "range",
+              "request_applied",
+              "non_target_unchanged",
+              "blocked_unchanged",
+              "screen_equals_internal",
+              "sum",
+              "persist_after_refresh",
+              "semantic",
+              "general",
+              "exclusion",
+              "delayed_apply",
+              "api_status",
+              "api_equals_screen",
+              "count_equals",
+              "history_logged",
+              "schedule_effect",
+              "exclusive"
+            ]
+          },
+          "params": {
+            "type": "object"
+          },
+          "check": {
+            "enum": [
+              "code",
+              "ai",
+              "none"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "layer": {
+            "enum": [
+              "1층",
+              "2층",
+              "공통"
+            ]
+          },
+          "approval": {
+            "enum": [
+              "승인",
+              "승인 대기"
+            ]
+          },
+          "origin": {
+            "enum": [
+              "SRS v2",
+              "P1(SRS v1 이어받음)",
+              "사용자 결정",
+              "SRS v2(제외 범위)"
+            ]
+          }
+        }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "about",
+          "question"
+        ],
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

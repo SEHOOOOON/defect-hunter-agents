@@ -25,10 +25,16 @@ ENGINE = [
     "rules/상식_규칙.yaml", "rules/알려진_결함.yaml", "rules/시험축.yaml", "issues/I-*/meta.json",  # 탐색 결과를 바꾸는 파일(2026-11-28 빠진 것 더함)
     "agents/*.md", "docs/계약/schemas/*.json", "docs/계약/01_동작목록.md", "docs/계약/조작요소_기준.json",
     "hunter/*.py",
+    # v2(2026-12-03, 전체 검수 A2): v2 판·v2 규칙 카드·v2 답변·v2 동작 목록
+    "target/v2_base/virtual-controller.html", "rules/v2/rule_cards.yaml", "rules/v2/답변.yaml", "docs/계약/01_동작목록_v2.md",
+    # 2026-12-05: 규칙 밖 탐색관(D-117)이 탐색 중에 읽는 AI 입력이라 탐색 쪽에도 넣음(전에는 평가 틀 쪽에만 있었음)
+    "docs/v2/02_PRODUCT_SRS_v2.md",
 ]
 # 평가 틀(4단계에서 출제·매칭 규칙을 확정하며 바뀔 수 있음 → 4단계 끝에 따로 고정)
 # 2026-11-29(검수): 분석 계획도 지문에 넣음(결과 전에 고정한 셈 규칙이 본 평가 중 바뀌지 않았음을 보이려고)
-HARNESS = ["evaluation/*.py", "evaluation/prompts/*", "docs/고정/분석계획_v2.md", "baseline_tests/tests/*.py"]
+HARNESS = ["evaluation/*.py", "evaluation/prompts/*", "docs/고정/분석계획_v2.md", "baseline_tests/tests/*.py",
+           # v2(2026-12-03): 합격 기준 확정본과 합격 판정 코드(도구 폴더지만 결과를 정하므로 잠금 안에), v2 요구사항(출제 입력)
+           "docs/고정/v2_합격기준.md", "tools/final_report.py", "docs/v2/02_PRODUCT_SRS_v2.md", "docs/고정/분석계획_v2판*.md"]
 PATTERNS = ENGINE + HARNESS
 
 

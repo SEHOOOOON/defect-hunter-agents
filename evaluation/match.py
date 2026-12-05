@@ -54,11 +54,15 @@ def passes(script: Path, target: Path) -> bool | None:
     return None if r is None else (r is False)
 
 
+UNSCORABLE = "짝 불명: 재현 스크립트 실행 오류(사람 확인 — 심은 결함인지 못 가림, 분석 계획 v2판 5-1)"
 HALVING_FROM = 7  # 결함이 이만큼 이상인 사본(합친 사본, D-61)은 반씩 되돌려 찾음
 
 
-def one_by_one(script: Path, minus: dict[str, Path]) -> list[str]:
-    return [did for did, p in minus.items() if passes(script, p)]
+def one_by_one(script: Path, minus: dict[str, Path], why: dict | None = None) -> list[str]:
+    res = {did: passes(script, p) for did, p in minus.items()}
+    if why is not None and any(r is None for r in res.values()):   # 실행 오류로 판단 못 한 판(2026-12-05 전체 점검 C2)
+        why["exec_error"] = [d for d, r in res.items() if r is None]
+    return [did for did, r in res.items() if r]
 
 
 def causes(script: Path, minus: dict[str, Path], folder: Path, spec: dict, why: dict | None = None) -> list[str]:
@@ -72,7 +76,7 @@ def causes(script: Path, minus: dict[str, Path], folder: Path, spec: dict, why: 
     why = why if why is not None else {}
     ids = [d["defect_id"] for d in spec["defects"]]
     if len(ids) < HALVING_FROM:
-        return one_by_one(script, minus)
+        return one_by_one(script, minus, why)
     clean = CLEAN.read_text(encoding="utf-8")
     hdir = folder / "half"
     hdir.mkdir(exist_ok=True)
@@ -93,17 +97,21 @@ def causes(script: Path, minus: dict[str, Path], folder: Path, spec: dict, why: 
         r = passes_without(half)
         if r is None:  # ① 실행 오류: 반씩 방식으로는 판단 못 함
             why["how"] = "하나씩으로 셈(반씩 되돌린 판에서 실행 오류)"
-            return one_by_one(script, minus)
+            return one_by_one(script, minus, why)
         cands = half if r else cands[len(cands) // 2:]
     x = cands[0]
-    if not passes(script, minus[x]):
+    rx = passes(script, minus[x])
+    if rx is None:
+        why["exec_error"] = [x]
+        return []
+    if not rx:
         return []
     only = hdir / f"only_{x}.html"  # ② 짚은 결함 하나만 넣은 판(고친 판 + X)
     only.write_text(apply_patches(clean, [d for d in spec["defects"] if d["defect_id"] == x]), encoding="utf-8")
     alone = passes(script, only)
     if alone is None:
         why["how"] = "하나씩으로 셈(하나만 넣은 판에서 실행 오류)"
-        return one_by_one(script, minus)
+        return one_by_one(script, minus, why)
     if alone:  # 그 결함 하나만으로는 증상이 안 남 → 다른 결함과 함께 만든 증상
         why["how"], why["pointed"] = "여러 결함 조합", x
         return []
@@ -131,8 +139,10 @@ def match(run_dir: Path, folder: Path) -> dict:
             hit.setdefault(did, f["id"])
         elif not matched and why.get("how") == "여러 결함 조합":
             did, status = None, f"조합(사람 확인): 짚은 결함 {why['pointed']} 하나만으로는 증상이 안 남"
+        elif not matched and (why.get("exec_error") or (on_clean := passes(script, CLEAN)) is None):
+            # 2026-12-05 전체 점검 C2: 재현 스크립트가 실행 오류라 원인을 못 가림 — 예전엔 '심은 결함 아님(헛경보 후보)'으로 떨어졌음
+            did, status = None, UNSCORABLE
         elif not matched:
-            on_clean = passes(script, CLEAN)
             k = known_match(f)
             did, status = None, ("조합(사람 확인)" if on_clean else
                                  f"알려진 결함 {k}(정상판에도 있음, 셈에서 뺌)" if k else "심은 결함 아님: 추가 발견 또는 헛경보(사람 판단)")
@@ -167,6 +177,7 @@ def match(run_dir: Path, folder: Path) -> dict:
                 "pointed_by_question": pointed.get(d["defect_id"]),
                 "near_miss": near.get(d["defect_id"]),
                 "hard": d.get("hard"),  # 어려운 결함의 갈래(D-51: 조건 3개·누적·규모·두 길 등), 쉬운 결함은 없음
+                "area": d.get("area"),  # v1 기능 / v2 기능(D-107, 봉인 때 코드가 정함)
                 "first_action": min((r["first_action"] for r in rows if r["defect"] == d["defect_id"] and r["first_action"]),
                                     default=None)} for d in spec["defects"]]
     den = [d for d in defects if d["observable"]]
@@ -176,6 +187,7 @@ def match(run_dir: Path, folder: Path) -> dict:
               "duplicates": sum(1 for r in rows if r["status"] == "중복"),
               "unmatched": sum(1 for r in rows if r["defect"] is None and not r["status"].startswith("알려진")),
               "known": sum(1 for r in rows if r["status"].startswith("알려진")),
+              "unscorable": sum(1 for r in rows if r["status"] == UNSCORABLE),
               "pointed_by_question": len(pointed), "defects": defects, "rows": rows}
     (run_dir / f"match_{spec['variant_id']}.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return result

@@ -1,0 +1,173 @@
+"""규칙 밖 탐색관(AI) — 규칙 카드 없이 요구사항과 화면만 보고 찾는 둘째 AI(2026-12-03 사용자 요청, D-117).
+
+사용자 말: "판정 자체가 틀릴 수 있잖아? 판정이 통과라고 하면 그대로 지나가는 거고? 규칙 밖 검토 AI를 더 강화하자, 적어도 5:5".
+
+- 'AI 호출'의 AI 몫(공통 앞부분 뒤 남은 예산)을 **탐색 설계관(규칙 기반)과 반씩** 나눠 씁니다. 라운드마다 지금까지 덜 누른 쪽을 부름.
+- 이 AI에게는 규칙 카드도 판정 결과도 주지 않습니다. 요구사항 문서(SRS v2)·동작 목록·**화면 변화 지도**(`hunter/screen_map.py`)만.
+- 화면 변화 지도는 공통 앞부분을 포함한 **모든 단계**를 묶음으로 한 번씩 보여 줍니다(이미 본 묶음은 다시 안 보냄).
+  그래서 판정 코드가 통과로 넘긴 단계도 화면이 이상하면 이 AI가 볼 수 있습니다.
+- 의심은 인용 검사(그 단계 화면에 그 글이 정말 있었나 / 그 요소가 정말 안 바뀌었나) → 새 창에서 2번 재현 → '기준 밖 의심'(사람 판단).
+  1·2층 결함 후보와 섞지 않고, 이슈로 자동 등록하지 않음(AGENTS 4-1, D-41과 같음). 짝짓기에서는 기준 밖 의심과 같이 셈.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from hunter import claude_runner, screen_map
+
+ROOT = Path(__file__).resolve().parents[1]
+PROMPT = ROOT / "agents" / "free_hunter.md"
+SCHEMA_PATH = ROOT / "docs" / "계약" / "schemas" / "free_hunter.schema.json"
+SRS = ROOT / "docs" / "v2" / "02_PRODUCT_SRS_v2.md"
+CHUNK = 80000      # 한 번에 보내는 지도 크기(글자). 7,000동작 지도(약 34만 자)는 4~5번에 나눠 보냄
+MAX_REPRO = 10     # 재현해 볼 의심 수 상한(재현 하나 = 새 창 2번, 실행 시간 상한)
+
+
+def _split(groups: list[dict], size: int) -> list[list[dict]]:
+    out, cur, n = [], [], 0
+    for g in groups:
+        k = len(json.dumps(g, ensure_ascii=False))
+        if cur and n + k > size:
+            out.append(cur)
+            cur, n = [], 0
+        cur.append(g)
+        n += k
+    return out + ([cur] if cur else [])
+
+
+def _bad_fields(it: dict, req: dict) -> bool:
+    """AI 응답 항목에서 꼭 있어야 할 칸이 비었거나 형식이 다른지. 목록 칸은 빈 목록·글이 아닌 원소도 잘못으로 봄."""
+    for k, t in req.items():
+        v = it.get(k)
+        if not isinstance(v, t) or not v or (t is str and not v.strip()):
+            return True
+        if t is list and not all(isinstance(x, str) and x for x in v):
+            return True
+    return False
+
+
+class FreeHunter:
+    def __init__(self, ex, log):
+        self.ex, self.log = ex, log
+        self.shown: set = set()
+        self.calls: list = []
+        self.taken = 0                  # 탐색 라운드 쪽이 이미 실행 원장에 옮긴 호출 수(두 번 세지 않게)
+        self.kept: list[dict] = []      # 인용 검사를 통과한 의심
+        self.dropped: list[dict] = []
+        self.actions = 0                # 이 AI가 낸 탐색 계획으로 누른 수
+        self.exhausted = False          # 누를 만한 계획을 더 내지 않음 → 다시 부르지 않음
+        self.last_failed = False        # 이번 라운드에 끝내 답을 못 받은 호출이 있었음(그때는 '할 일 없음'으로 보지 않음)
+        self.reviewed_steps = 0
+        self.schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        from hunter import loop
+        self.base = ("## 요구사항 문서(SRS v2)\n\n" + SRS.read_text(encoding="utf-8") + "\n\n## 동작 목록\n\n" + loop.action_doc(True) + "\n")
+
+    def _records(self) -> dict:
+        from hunter.replay_check import records
+        return {r["id"]: r for r in records(self.ex.out_dir)}
+
+    def _input(self, chunk: list[dict], part: str, charter_req: str) -> str:
+        past = list(dict.fromkeys(x["question_key"] for x in self.kept))[-30:]   # 들어온 순서로 마지막 30개(예전엔 글자순, 2026-12-05 A9)
+        return (self.base + "\n## 지난 라운드에 낸 의심(되풀이하지 말 것)\n\n" + ("\n".join(f"- {q}" for q in past) or "- 없음") +
+                f"\n\n## 이번 요청\n\n- 지도 부분: {part}\n- 탐색 계획: {charter_req}\n\n## 화면 변화 지도\n\n```json\n" +
+                json.dumps(chunk, ensure_ascii=False, separators=(",", ":")) + "\n```\n")
+
+    def _check(self, items: list, groups: list[dict], recs: dict) -> None:
+        ev = screen_map.evidence_of(groups)
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            e, m = it.get("evidence_id"), it.get("map_id")
+            rec = recs.get(e) if isinstance(e, str) else None
+            why = None
+            if _bad_fields(it, {"evidence_id": str, "map_id": str, "question_key": str, "expectation": str, "reason": str}):
+                why = "필수 칸이 비었거나 형식이 다름"   # 형식이 어긋난 항목 하나로 실행 전체가 멈추지 않게(2026-12-05 전체 점검)
+            elif m not in ev or e not in ev[m] or rec is None:
+                why = "없는 묶음·단계 ID"
+            elif it.get("symptom") == "wrong_text":
+                q = (it.get("quote") or "").strip()
+                if len(q) < 3 or q not in screen_map.text_after(rec):
+                    why = "인용한 글이 그 단계 화면·안내에 없음"
+            elif it.get("symptom") == "no_change":
+                el = it.get("element") or ""
+                a, b = screen_map.lines(rec["before"]["screen"]), screen_map.lines(rec["state"]["screen"])
+                if el not in b or a.get(el) != b.get(el):
+                    why = "그 요소가 없거나 그 단계에서 실제로 바뀌었음"
+            else:
+                why = "증상 종류가 없음"
+            (self.dropped if why else self.kept).append({**it, **({"dropped": why} if why else {})})
+
+    def review(self, round_no: int, charter_req: str | None) -> list[dict]:
+        """아직 안 본 화면 변화 묶음을 보여 주고 의심을 받음. charter_req가 있으면 마지막 부분에서 탐색 계획도 받음."""
+        recs = self._records()
+        groups, keys = screen_map.build(recs.values(), self.shown, max_chars=10**9, ordered=True)
+        key_of = {id(g): k for g, k in zip(groups, keys)}
+        for g in groups:
+            g["map_id"] = f"R{round_no}-{g['map_id']}"
+            g["예시"] = g["예시"][:1]     # 묶음마다 예시 하나(크기·비용). 드문 묶음부터 옴
+        # '본 것'은 호출에 성공한 묶음만(2026-12-05 전체 점검 A4: 예전엔 부르기 전에 모두 적어, 호출이 실패한 묶음은 다시 안 봤음)
+        self.reviewed_steps = len(recs)
+        self.last_failed = False
+        chunks = _split(groups, CHUNK) or ([[]] if charter_req else [])
+        charters = []
+        for i, chunk in enumerate(chunks, 1):
+            last = i == len(chunks)
+            req = charter_req if (last and charter_req) else "요청 안 함(charters는 빈 목록)"
+            res, clog = claude_runner.call("규칙 밖 탐색관", PROMPT, self._input(chunk, f"{i}/{len(chunks)}", req), self.schema, max_turns=2)
+            self.calls += clog["calls"]
+            if not isinstance(res, dict):
+                self.last_failed = True
+                continue
+            self.shown.update(key_of[id(g)] for g in chunk)
+            self._check(res.get("suspicions"), chunk, recs)
+            if last and charter_req:
+                charters = [c for c in (res.get("charters") or []) if isinstance(c, dict) and isinstance(c.get("steps"), list)]
+        return charters
+
+    def finish(self, out_dir: Path, target: Path, run_id: str) -> tuple[list, dict]:
+        """마지막: 아직 안 본 묶음 검토 → 같은 질문 합치기 → 재현 2번 → 기준 밖 의심 목록."""
+        from hunter import issues, repro
+        from hunter.loop import _charter_prefixes, _rel
+        self.review(99, None)
+        recs = self._records()
+        prefixes = _charter_prefixes(list(recs.values()))
+        seen, work = set(), []
+        for it in self.kept:
+            k = (it["question_key"], it.get("quote") or it.get("element"))
+            if k in seen or it["question_key"] in {w["question_key"] for w in work}:
+                continue
+            seen.add(k)
+            work.append(it)
+        suspects = []
+        for n, it in enumerate(work[:MAX_REPRO], 1):
+            sid = f"F-{run_id}-{n:03d}"
+            steps = prefixes.get(it["evidence_id"]) or []
+            script = out_dir / "candidates" / sid / "repro.py"
+            sha_ = repro.write_screen_script(script, it, steps, target)
+            resr = repro.run_script(script, times=2)
+            rep = {"runs": 2, "reproduced": sum(x is True for x in resr), "exec_errors": sum(x is None for x in resr),
+                   "script": _rel(script), "sha256": sha_}
+            status = ("기준 밖 의심(사람 판단)" if rep["reproduced"] == 2 else "경합 의심(사람 검토)" if rep["reproduced"] == 1
+                      else "재현 안 됨(버림)")
+            sym = f"잘못 나온 글 '{it.get('quote')}'" if it["symptom"] == "wrong_text" else f"안 바뀐 화면 요소 '{it.get('element')}'"
+            s = {"id": sid, "kind": "outside", "source": "규칙 밖 탐색관", "verdict": "suspicious", "heuristic": "요구사항·화면 일관성(규칙 카드 없이)",
+                 "refs": [it["map_id"]], "evidence_ids": [it["evidence_id"]], **{k: it.get(k) for k in
+                 ("symptom", "quote", "element", "expectation", "reason", "question_key")}, "seq_a": steps, "repro": rep, "status": status}
+            md = [f"# {sid} 기준 밖 의심(규칙 밖 탐색관): {it['expectation']}", "",
+                  f"- **상태**: {status} — 규칙 카드 위반이 아님. 결함인지와 규칙을 더할지는 사람이 정함",
+                  f"- **증상**: {sym}", f"- **요구사항대로라면**: {it['expectation']}", f"- **AI 이유**: {it['reason']}",
+                  f"- **근거 단계**: {it['evidence_id']} (화면 변화 묶음 {it['map_id']})", f"- **재현**: 새 창에서 2번 중 {rep['reproduced']}번",
+                  f"- **재현 스크립트**: `{rep['script']}`", "", "## 절차", ""] + [f"{i}. {t}" for i, t in enumerate(issues.compress(steps), 1)]
+            (script.parent / "suspect.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+            suspects.append(s)
+            self.log(f"  {sid}: 규칙 밖 탐색관 의심 {it['expectation'][:40]} → 다시 해 보기 {rep['reproduced']}/2번 일어남")
+        out = {"calls": len(self.calls), "actions": self.actions, "reviewed_steps": self.reviewed_steps, "map_groups": len(self.shown),
+               "kept": len(self.kept), "dropped_by_citation": len(self.dropped), "tried": min(len(work), MAX_REPRO),
+               "skipped_over_cap": max(0, len(work) - MAX_REPRO), "suspects": suspects}
+        (out_dir / "free_hunt.json").write_text(json.dumps({**out, "kept_items": self.kept, "dropped_items": self.dropped}, ensure_ascii=False, indent=1) + "\n",
+                                                encoding="utf-8")
+        self.log(f"  규칙 밖 탐색관(AI): 화면 변화 묶음 {len(self.shown)}개(단계 {self.reviewed_steps}개 전부) 검토 · 누르기 {self.actions}번 · "
+                 f"의심 {len(self.kept)}(근거가 틀려 버림 {len(self.dropped)}) → 재현해 봄 {out['tried']} · 2번 다 재현 "
+                 f"{sum(s['repro']['reproduced'] == 2 for s in suspects)}")
+        return self.calls[self.taken:], out

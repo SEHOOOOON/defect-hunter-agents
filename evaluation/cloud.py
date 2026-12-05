@@ -3,7 +3,7 @@
 컴퓨터를 켜 두지 않아도 되도록, 일(실행) 하나하나를 GitHub의 따로 도는 기계에서 돌리고 채점 단계가 모읍니다.
 
 - `matrix <quick|merged>`   : 실행 목록을 만들어 GitHub 출력 두 줄(matrix=…, ai_matrix=…)로 찍음. 계획 파일 evaluation/plans/클라우드.json도 씀.
-                              quick = 빠른 확인(고친 판 v2에 '탐색 중 AI 미호출' 1번), merged = 본 평가(사본 n장, 4n + 6번),
+                              quick = 빠른 확인(고친 판 v2에 '탐색 중 AI 미호출' 1번), merged = 본 평가(사본 n장, v2 판 4n + 2번·v1 판 4n + 6번),
                               rehearsal = 리허설(봉인 안 쓰는 연습 사본 2장 + 고친 판, 7,000동작 8번, D-80)
 - `check <실행 폴더>`         : 일 하나가 끝난 뒤 실패 규칙(분석 계획 v2 4절)으로 보고, 실패면 종료 코드 1(GitHub의 '실패한 일 다시 돌리기'가 그 일만 다시 돌림)
 - `collect <내려받은 폴더> <quick|merged>` : 일마다 내려받은 기록(run-<일>)을 runs/<일>로 옮기고 계획 파일에 '끝남'·'실패'를 적음.
@@ -45,7 +45,10 @@ def jobs_for(kind: str) -> list[dict]:
         # 고정 TC·결과 올리기)을 작게. 'AI 미호출'은 사본마다·v2에 씨앗 1번 1,000동작, 'AI 호출'은 첫째 보통·어려운 결함 사본에
         # 본 평가와 같은 7,000동작(2026-11-29 QA 검증: 탐색 설계관은 공통 앞부분 약 4,900동작 뒤에야 불려 600동작으로는 확인이 안 됨)
         jobs = run_eval.merged_plan(targets=BOARDS)
-        firsts = {j["group"] for j in jobs if j["arm"] == "ai_team" and j["seed"] == 2}  # 3번 돌리는 두 사본 = 첫째 보통·어려움
+        # 'AI 호출'은 첫째 보통·어려운 결함 사본에만(v2는 모든 사본이 3번이라 종류로 고름, 2026-12-02)
+        firsts = {next((j["group"] for j in jobs if j.get("kind") == k), None) for k in ("보통", "어려움")} - {None}
+        if not firsts:
+            firsts = {j["group"] for j in jobs if j["arm"] == "ai_team" and j["seed"] == 2}
         out = []
         for j in jobs:
             if j["seed"] != 1 or (j["arm"] == "ai_team" and j["group"] not in firsts):
@@ -56,15 +59,16 @@ def jobs_for(kind: str) -> list[dict]:
         # 리허설(2026-11-29 22시 사용자 결정, D-80): 봉인한 시험 문제는 한 번 쓰면 끝이라 본 평가를 미루고, 봉인 안 쓰는
         # 연습 사본 2장(결함 10개·2개)과 고친 판 v2에 본 평가와 같은 방식·규모(7,000동작)로 돌려 자체 점검(낭비·이상 신호)을 봄.
         # 'AI 미호출' 5번(큰 연습 사본은 씨앗 3개로 다수결까지), 'AI 호출' 3번. 채점은 '결함 하나 되돌린 판'이 있는 이 컴퓨터에서
-        rows = [("K", "code_only", "MP-01", 1), ("K", "code_only", "MP-01", 2), ("K", "code_only", "MP-01", 3),
-                ("K", "code_only", "MP-02", 1), ("K", "code_only", "clean", 1),
+        # v2(2026-12-06 새벽 사용자 결정 D-124): 잠그기 전 확인을 겸함 — 결함 없는 v2 판 'AI 미호출' 씨앗 1·2·3(새 읽기 방식으로 잘못된 신고 0인지)
+        # + v2 바탕 연습 사본 2장·결함 없는 판 'AI 호출' 1번씩(바뀐 AI 설정의 첫 실제 확인, 리허설을 잠금 앞으로 당김)
+        rows = [("K", "code_only", "clean", 1), ("K", "code_only", "clean", 2), ("K", "code_only", "clean", 3),
                 ("A", "ai_team", "MP-01", 1), ("A", "ai_team", "MP-02", 1), ("A", "ai_team", "clean", 1)]
         return [{"job": f"{p}-{g}-{s}", "group": g, "arm": arm, "budget": 7000, "seed": s, "run_id": None, "status": "대기",
                  "target": "clean" if g == "clean" else f"{PRACTICE}/{g}/virtual-controller.html"} for p, arm, g, s in rows]
     raise SystemExit(f"실행 종류는 quick, smoke, merged 또는 rehearsal: {kind}")
 
 
-PRACTICE = "evaluation/practice_merged"  # 봉인 밖 연습 사본(리허설용)
+PRACTICE = "evaluation/practice_merged_v2"  # 봉인 밖 연습 사본(리허설용). v2 바탕(2026-12-05 연습 문제 10개를 v2 판에 합침, D-124). v1은 evaluation/practice_merged
 
 
 def _compact(x) -> str:
@@ -112,7 +116,12 @@ def cmd_collect(dl: str, kind: str) -> int:
     runs.mkdir(exist_ok=True)
     for j in jobs:
         src, dst = dl_dir / f"run-{j['job']}", runs / j["job"]
-        if src.exists() and not dst.exists():
+        if src.exists():
+            if dst.exists():   # 앞 시도의 폴더가 있으면 옆으로 옮기고 새로 내려받은 것을 씀(2026-12-05 전체 점검 C6:
+                n = 1          # 예전엔 옛 실패 폴더가 남아 새 결과를 가렸음)
+                while dst.with_name(f"{dst.name}.이전{n}").exists():
+                    n += 1
+                shutil.move(str(dst), str(dst.with_name(f"{dst.name}.이전{n}")))
             shutil.move(str(src), str(dst))
         gz = dst / "steps.jsonl.gz"
         if gz.exists() and not (dst / "steps.jsonl").exists():

@@ -14,18 +14,41 @@ import jsonschema
 import yaml
 
 from hunter import charters as charter_lib
-from hunter import claude_runner, probes, semantic
+from hunter import charters_v2, claude_runner, engine, probes, semantic
 from hunter.explore import ALL_CELLS, UNREACHABLE, Explorer
 
 ROOT = Path(__file__).resolve().parents[1]
 DESIGNER_PROMPT = ROOT / "agents" / "explore_designer.md"
+DESIGNER_PROMPT_V2 = ROOT / "agents" / "explore_designer_v2.md"  # v2 판(2026-12-01): v2 동작·v2 비교 틀
 JUDGE_PROMPT = ROOT / "agents" / "semantic_judge.md"
 
 
-def action_doc() -> str:
-    """동작 목록 문서에서 사용자 동작·준비 동작·실행 오류 절만 잘라 줍니다(화면 요소 목록과 제외 범위는 뺌)."""
-    text = (ROOT / "docs/계약/01_동작목록.md").read_text(encoding="utf-8")
-    return text.split("## 차터 형식")[0]
+def action_doc(v2: bool = False) -> str:
+    """동작 목록 문서에서 사용자 동작·준비 동작·실행 오류 절만 잘라 줍니다(화면 요소 목록과 제외 범위는 뺌). v2 판이면 v2 동작 목록을 붙임."""
+    text = (ROOT / "docs/계약/01_동작목록.md").read_text(encoding="utf-8").split("## 차터 형식")[0]
+    if v2:
+        text += "\n" + (ROOT / "docs/계약/01_동작목록_v2.md").read_text(encoding="utf-8")
+    return text
+
+
+def answers_for(target) -> list[dict]:
+    """AI에게 줄 사용자 해석: v1 답변 + (v2 판이면) 규칙 카드 v2 답변(2026-12-03 전체 검수 A3: v2 해석이 안 갔음).
+    v2 답변 파일은 {번호: {about, 답, ...}} 꼴이라 v1 꼴({q, about, answer})로 맞춤. 번호 앞에 'v2-'."""
+    out = list(yaml.safe_load((ROOT / "rules/답변.yaml").read_text(encoding="utf-8")) or [])
+    if target is not None and engine.is_v2(str(target)):
+        for k, v in (yaml.safe_load((ROOT / "rules/v2/답변.yaml").read_text(encoding="utf-8")) or {}).items():
+            if not isinstance(v, dict):
+                continue
+            extra = [str(x) for x, y in v.items() if x not in ("about", "답", "바꿈") and y is None]   # 쉼표 때문에 열쇠로 갈라진 답의 뒷부분
+            out.append({"q": f"v2-{k}", "about": v.get("about", ""), "answer": ", ".join([str(v.get("답", ""))] + extra)})
+    return out
+
+
+def designer_files(target) -> tuple[Path, Path]:
+    """(지침, 출력 스키마): v2 판이면 v2 것."""
+    if engine.is_v2(str(target)):
+        return DESIGNER_PROMPT_V2, ROOT / "docs/계약/schemas/charter_v2.schema.json"
+    return DESIGNER_PROMPT, ROOT / "docs/계약/schemas/charter.schema.json"
 
 
 def rule_summary(rules: list[dict]) -> str:
@@ -34,7 +57,10 @@ def rule_summary(rules: list[dict]) -> str:
         if r["template"] == "exclusion":
             continue
         p = r["params"]
-        what = p.get("question") or p.get("rule") or p.get("condition") or p.get("expect") or p.get("compare") or ""
+        what = p.get("question") or p.get("rule") or p.get("condition") or p.get("expect") or p.get("compare") or \
+            p.get("meaning") or p.get("must_include") or p.get("must_contain") or ""
+        if not what:   # v2 카드는 설명 칸 이름이 여러 가지(2026-12-03 전체 검수 A4: 135줄 중 52줄이 번호만 나갔음)
+            what = " · ".join(f"{k} {v}" for k, v in p.items() if k not in ("fields", "field", "when", "trigger") and v not in (None, "", []))[:160]
         when = p.get("when") or p.get("trigger") or ""
         fields = p.get("fields") or p.get("field") or ""
         L.append(f"- {r['id']} ({r['source']}, {r['layer']}, {r['template']}) 대상 {fields} {('· 조건 ' + str(when)) if when else ''} {('· ' + str(what)) if what else ''}".strip())
@@ -44,6 +70,7 @@ def rule_summary(rules: list[dict]) -> str:
 def designer_input(ex: Explorer, rules: list[dict], round_no: int, budget_left: int, prefix: str) -> str:
     s = ex.summary()
     cov = ex.coverage()
+    v2 = engine.is_v2(str(ex.target))
     body = {
         "라운드": round_no, "남은 예산(동작 수)": budget_left, "차터 ID 접두어": prefix,
         "조건 조합 표": {"채운 칸": s["cells_filled"], "빈칸(도달 가능)": [c for c in cov["empty_cells"] if c not in UNREACHABLE],
@@ -55,17 +82,38 @@ def designer_input(ex: Explorer, rules: list[dict], round_no: int, budget_left: 
         "지난 차터(최근 10개)": s["charters"],
         "지난 관계 가설(되풀이하지 말 것)": [{k: r.get(k) for k in ("relation_id", "hypothesis", "result")} for r in ex.relations[-10:]],
     }
-    return ("## 동작 목록\n\n" + action_doc() + "\n## 승인된 규칙 요약(판정은 감지기가 함)\n\n" + rule_summary(rules) +
+    rs = rule_summary(rules) + (("\n" + rule_summary(engine.rules_v2())) if v2 else "")
+    v2cells = ("\n\nv2 칸 이름: 'v2 기능×조건' (v2 기능: " + "·".join(charters_v2.FEATURES) + ", 조건: " + "·".join(charters_v2.CONDS) + ")") if v2 else ""
+    return ("## 동작 목록\n\n" + action_doc(v2) + "\n## 승인된 규칙 요약(판정은 감지기가 함)\n\n" + rs +
             "\n\n## 조건 조합 표의 칸 이름 형식\n\n'요청×조건' (요청: 전원·모드·온도·풍량·잠금·변경 없음, 조건: 기본·잠금·오류·VIEWER·끊김·복수·화씨와 그 두 개 조합) "
-            "그리고 그 밖의 전이 칸: " + ", ".join(ALL_CELLS[-8:]) +
+            "그리고 그 밖의 전이 칸: " + ", ".join(ALL_CELLS[-8:]) + v2cells +
             "\n\n## 라운드 요약\n\n```json\n" + json.dumps(body, ensure_ascii=False, indent=1) + "\n```\n")
 
 
-def common_prefix(seed: int) -> list[dict]:
+def common_prefix(seed: int, target=None) -> list[dict]:
     """두 방식 공통 앞부분의 차터(D-51·D-54): 조건 2개 조합 한 바퀴 + 조건 3개 조합 한 바퀴 + 상태가 섞인 복수 선택 한 바퀴
-    + AI가 뽑은 시험 축(rules/시험축.yaml)을 3개씩 덮는 조합(파일이 있을 때)."""
+    + AI가 뽑은 시험 축(rules/시험축.yaml)을 3개씩 덮는 조합(파일이 있을 때).
+    v2 판이면 맨 앞에 'v2 기능 16 × 조건 9' 한 바퀴와 v2 순서 시험을 둠(예산이 모자라도 v2 기능은 먼저 덮음, 2026-12-01)."""
     from hunter import input_model
-    return charter_lib.systematic(seed, rounds=1) + probes.three_way(seed) + probes.mixed(seed) + input_model.charters(seed=seed)
+    if target is not None and engine.is_v2(str(target)):
+        # v2(2026-12-02 사용자 결정 D-109 'AI 호출이 주인공'): v1 조건 3개 조합(약 1,500동작)을 빼 AI가 방향을 고를 몫을 늘림.
+        # 2026-12-05 사용자 결정 D-119 'AI 몫 50% 이상': 시험 축 조합을 축 3개씩(약 2,260동작) → 2개씩(약 530동작) 덮기로 줄임.
+        # 7,000 중 코드 약 4,700(67%) → 약 3,000(43%), AI 약 2,300 → 약 4,000(57%). 두 방식이 똑같이 줄이므로 비교 공정성은 그대로
+        # ('AI 미호출'은 줄어든 만큼 무작위 길게 누르기가 늘어남). v1 기능은 조건 2개 조합·섞인 상태·시험 축 2개씩 조합으로 여전히 시험
+        from hunter import charters_v2
+        return (charters_v2.systematic(seed) + charters_v2.sequences(seed) + charter_lib.systematic(seed, rounds=1)
+                + probes.mixed(seed) + input_model.charters(seed=seed, t=2))
+    v1 = charter_lib.systematic(seed, rounds=1) + probes.three_way(seed) + probes.mixed(seed) + input_model.charters(seed=seed)
+    return v1
+
+
+def probe_battery(seed: int, target=None) -> list[dict]:
+    """두 방식 공통 비교 틀 묶음. v2 판이면 v2 비교 틀(API와 화면, 빠른 전원과 골라 적용 등)을 더함."""
+    out = probes.battery(seed)
+    if target is not None and engine.is_v2(str(target)):
+        from hunter import charters_v2
+        out = charters_v2.battery(seed) + out
+    return out
 
 
 # 2026-11-29(D-77): 둘째 설계관 라운드부터는 남은 예산이 이보다 적으면 AI를 다시 부르지 않음. 7,000동작 실행 3번에서
@@ -75,17 +123,25 @@ MIN_LEFT_FOR_DESIGNER = 50
 
 
 def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log, seed: int = 0,
-              base: list[dict] | None = None, probes_first: list[dict] | None = None) -> tuple[list, list, str]:
-    """(AI 호출 기록, 라운드 기록, 멈춘 이유). base는 첫 라운드 차터(기본: 체계적 한 바퀴, 시험에서만 바꿈)."""
+              base: list[dict] | None = None, probes_first: list[dict] | None = None, free: bool = True) -> tuple[list, list, str]:
+    """(AI 호출 기록, 라운드 기록, 멈춘 이유). base는 첫 라운드 차터(기본: 체계적 한 바퀴, 시험에서만 바꿈).
+    v2 판이면 AI 몫을 탐색 설계관(규칙 기반)과 규칙 밖 탐색관(규칙 없이, D-117)이 반씩 씀: 라운드마다 지금까지 덜 누른 쪽을 부름.
+    규칙 밖 탐색관 객체는 ex.free에 남겨 실행 끝에 마지막 검토·재현을 함(hunter/run.py)."""
     calls, rounds = [], []
-    schema = json.loads((ROOT / "docs/계약/schemas/charter.schema.json").read_text(encoding="utf-8"))
-    base = base if base is not None else common_prefix(seed)
-    before = sum(1 for c in ALL_CELLS if ex.cells[c])
+    from hunter import free_hunt
+    fh = free_hunt.FreeHunter(ex, log) if free and engine.is_v2(str(ex.target)) else None
+    ex.free = fh
+    used = {"designer": 0, "free": 0}
+    prompt, schema_path = designer_files(ex.target)
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    base = base if base is not None else common_prefix(seed, ex.target)
+    CELLS = ex.all_cells()
+    before = sum(1 for c in CELLS if ex.cells[c])
     ex.run_charters(base)
-    filled = sum(1 for c in ALL_CELLS if ex.cells[c])
-    rounds.append({"round": 1, "source": "공통 앞부분(코드): 2조건·3조건 조합", "charters": len(base), "actions": ex.n_actions,
+    filled = sum(1 for c in CELLS if ex.cells[c])
+    rounds.append({"round": 1, "source": "공통 앞부분(코드)", "charters": len(base), "actions": ex.n_actions,
                    "new_cells": filled - before})
-    log(f"  1회차(프로그램이 정한 조합, 조건 2개·3개): 탐색 계획 {len(base)}개, 누르기 {ex.n_actions}번, 해 본 조합 {filled}/{len(ALL_CELLS)}칸")
+    log(f"  1회차(프로그램이 정한 조합, 조건 2개·3개): 탐색 계획 {len(base)}개, 누르기 {ex.n_actions}번, 해 본 조합 {filled}/{len(CELLS)}칸")
     if probes_first:
         n0, r0 = ex.n_actions, len(ex.relations)
         ex.run_relations(probes_first)
@@ -104,7 +160,26 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
         if r > 2 and left < MIN_LEFT_FOR_DESIGNER:
             stopped = f"예산 다 씀(남은 {left}동작은 탐색 설계관을 다시 부르기엔 적음)"
             break
-        out, clog = claude_runner.call("탐색 설계관", DESIGNER_PROMPT, designer_input(ex, rules, r, left, f"CH-A{r}"),
+        if fh is not None and not fh.exhausted and used["free"] < used["designer"]:
+            # 규칙 밖 탐색관 라운드(D-117): 아직 안 본 화면 변화 묶음 검토(공통 앞부분 포함 모든 단계) + 자기 탐색 계획
+            n0, d0, k0 = ex.n_actions, len(ex.dropped), len(fh.kept)
+            share = max(MIN_LEFT_FOR_DESIGNER, min(left, used["designer"] - used["free"] + 100))
+            chs = fh.review(r, f"요청함 — 차터 ID 접두어 CH-F{r}, 이번에 쓸 동작 약 {share}번(남은 예산 {left})")
+            calls += fh.calls[fh.taken:]
+            fh.taken = len(fh.calls)
+            ex.run_charters(chs)
+            got = ex.n_actions - n0
+            used["free"] += got
+            fh.actions += got
+            if got < 10 and not fh.last_failed:   # 호출 실패로 계획이 없던 것은 '할 일 없음'이 아님(2026-12-05 A4)
+                fh.exhausted = True   # 누를 계획을 거의 안 냄 → 다시 안 부름(남은 몫은 탐색 설계관이 씀)
+            rounds.append({"round": r, "source": "규칙 밖 탐색관", "charters": len(chs), "actions": got,
+                           "dropped_steps": len(ex.dropped) - d0, "suspicions": len(fh.kept) - k0, "map_groups_total": len(fh.shown),
+                           "goals": [c.get("goal", "") for c in chs]})
+            log(f"  {r}회차(AI 규칙 밖 탐색관): 화면 변화 묶음 누계 {len(fh.shown)}개 검토 · 의심 {len(fh.kept) - k0}개 · 탐색 계획 {len(chs)}개 · "
+                f"누르기 {got}번 · 목록 밖이라 버린 동작 {len(ex.dropped) - d0}개 · 결함 같은 곳 누계 {len(ex.candidates)}군데")
+            continue
+        out, clog = claude_runner.call("탐색 설계관", prompt, designer_input(ex, rules, r, left, f"CH-A{r}"),
                                        schema, max_turns=2)
         calls += clog["calls"]
         chs = out.get("charters") if isinstance(out, dict) else None
@@ -118,7 +193,7 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
             schema_ok = False  # 멈추지 않음: 목록 밖 동작·인자는 실행기의 차터 검사가 버림
             log(f"    탐색 설계관 출력이 스키마와 다름(목록 밖 단계는 버리고 실행): {str(e).splitlines()[0][:100]}")
         chs = [c for c in chs if isinstance(c, dict) and isinstance(c.get("steps"), list)]
-        before = sum(1 for c in ALL_CELLS if ex.cells[c])
+        before = sum(1 for c in CELLS if ex.cells[c])
         n0, d0, r0 = ex.n_actions, len(ex.dropped), len(ex.relations)
         ex.run_charters(chs)
         ex.run_relations(out.get("relations") or [])  # 관계 가설(D-41)
@@ -126,12 +201,19 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
         frnd = __import__("random").Random(seed * 100 + r)
         fam_log = []
         for fam in fams:
-            fch, frel = probes.expand_family(fam, frnd, f"FA{r}-{fam.get('family_id', 'F')}")
+            try:
+                fch, frel = probes.expand_family(fam, frnd, f"FA{r}-{fam.get('family_id', 'F')}")
+            except Exception as e:  # noqa: BLE001 — AI가 낸 위험 가설 하나가 잘못돼도 실행 전체를 멈추지 않음(2026-12-03 AI 확인용 시험이 찾음)
+                ex.dropped.append(f"위험 가설 {fam.get('family_id')}({fam.get('template')}) 펼치기 실패: {type(e).__name__}: {str(e)[:60]}")
+                fam_log.append({"family_id": fam.get("family_id"), "template": fam.get("template"), "hypothesis": fam.get("hypothesis"),
+                                "charters": 0, "relations": 0, "error": f"{type(e).__name__}"})
+                continue
             ex.run_charters(fch)
             ex.run_relations(frel)
             fam_log.append({"family_id": fam.get("family_id"), "template": fam.get("template"), "hypothesis": fam.get("hypothesis"),
                             "charters": len(fch), "relations": len(frel)})
-        filled = sum(1 for c in ALL_CELLS if ex.cells[c])
+        filled = sum(1 for c in CELLS if ex.cells[c])
+        used["designer"] += ex.n_actions - n0
         rounds.append({"round": r, "source": "탐색 설계관", "charters": len(chs), "actions": ex.n_actions - n0,
                        "dropped_steps": len(ex.dropped) - d0, "new_cells": filled - before, "schema_ok": schema_ok,
                        "relations": [{k: x.get(k) for k in ("relation_id", "hypothesis", "result")} for x in ex.relations[r0:]],
@@ -169,8 +251,10 @@ def judge(out_dir: Path, ex: Explorer, rules: list[dict], run_id: str, log, max_
     recs = list(records(out_dir))
     cands = semantic.candidates(ex.observations, recs, run_id)
     schema = json.loads((ROOT / "docs/계약/schemas/semantic_judgment.schema.json").read_text(encoding="utf-8"))
-    answers = yaml.safe_load((ROOT / "rules/답변.yaml").read_text(encoding="utf-8"))
+    answers = answers_for(ex.target)
     rule_by_id = {r["id"]: r for r in rules}
+    if engine.is_v2(str(ex.target)):
+        rule_by_id.update({r["id"]: r for r in engine.rules_v2()})
     known = load_known(ex.target)
     calls, ok, bad = [], [], []
     for i in range(0, len(cands), max_per_call):
@@ -215,21 +299,21 @@ def semantic_confirm(out_dir: Path, ex: Explorer, sem: dict, rule_by_id: dict, t
                           "known_issue": j["known_id"], "status": "알려진 결함 다시 찾음", "reason": j["reason"],
                           "evidence": j["evidence_ids"], "occurrences": c.get("count", 1)})
             continue
-        if c.get("kind") == "apply_notice" and c["template"] in seen_tpl:
+        if c.get("kind") in ("apply_notice", "v2_notice") and c["template"] in seen_tpl:
             seen_tpl[c["template"]]["occurrences"] += c.get("count", 1)  # 같은 문구 틀은 이슈 하나로(발생 횟수만)
             seen_tpl[c["template"]].setdefault("also", []).append(j["candidate_id"])
             continue
-        if c.get("kind") != "apply_notice":
+        if c.get("kind") not in ("apply_notice", "v2_notice"):
             found.append({"id": j["candidate_id"], "rule_id": j["rule_ids"][0], "layer": "2층", "kind": "semantic",
                           "status": "의미 결함 후보(사람 확인, 재현 스크립트 없음)", "reason": j["reason"], "evidence": j["evidence_ids"]})
             continue
         o = obs_by_step.get(j["evidence_ids"][0])
         if not o:
             continue
-        text = o["toasts"][-1] if o["toasts"] else ""
+        text = o.get("notice") or (o["toasts"][-1] if o["toasts"] else "")   # v2 안내는 그 안내 글(마지막 안내가 아닐 수 있음)
         cid = j["candidate_id"].replace("S-", "C-S")
         script = out_dir / "candidates" / cid / "repro.py"
-        sha_ = repro.write_toast_script(script, j["rule_ids"], j["reason"], o["steps"], text, target)
+        sha_ = repro.write_toast_script(script, j["rule_ids"], j["reason"], o["steps"], text, target, j.get("quote"))
         res = repro.run_script(script, times=2)
         rep = {"runs": 2, "reproduced": sum(r is True for r in res), "exec_errors": sum(r is None for r in res),
                "script": str(script.relative_to(ROOT)).replace("\\", "/"), "sha256": sha_}
@@ -286,7 +370,8 @@ def outside_input(summary: list[dict], rel_broken: list[dict], rules: list[dict]
                                     ensure_ascii=False, indent=0), "```"]
     else:
         L.append("- 없음")
-    L += ["", "## 승인된 규칙 요약(참고)", "", rule_summary(rules), "", "## 사용자가 정한 해석(참고)", ""]
+    rs = rule_summary(rules) + (("\n" + rule_summary(engine.rules_v2())) if target is not None and engine.is_v2(str(target)) else "")
+    L += ["", "## 승인된 규칙 요약(참고)", "", rs, "", "## 사용자가 정한 해석(참고)", ""]
     L += [f"- {a['q']} {a['about']}: {a['answer']}" for a in answers]
     known = load_known(target)
     if known:  # 원본을 돌릴 때만(D-56)
@@ -311,7 +396,7 @@ def review_outside(out_dir: Path, ex: Explorer, rules: list[dict], target: Path,
         if seen_t[t] <= 3:
             kept.append(r)
     broken = kept[:40]
-    answers = yaml.safe_load((ROOT / "rules/답변.yaml").read_text(encoding="utf-8"))
+    answers = answers_for(target)
     schema = json.loads((ROOT / "docs/계약/schemas/anomaly_review.schema.json").read_text(encoding="utf-8"))
     res, clog = claude_runner.call("의미 판정관(기준 밖 검토)", OUTSIDE_PROMPT, outside_input(summary, broken, rules, answers, target),
                                    schema, max_turns=2)
@@ -325,10 +410,17 @@ def review_outside(out_dir: Path, ex: Explorer, rules: list[dict], target: Path,
         ev[r["relation_id"]] = set(r["evidence"])
     ok, dropped = [], []
     known_ids = {k["id"] for k in load_known(ex.target)}
+    from hunter import free_hunt
     for it in items:
-        refs = it.get("refs", [])
+        if not isinstance(it, dict):
+            continue
+        # 형식이 어긋난 항목 하나(칸 빠짐·빈 증거 목록·글이 아닌 ID)로 실행 전체가 멈추지 않게 먼저 거름(2026-12-05 전체 점검)
+        bad = free_hunt._bad_fields(it, {"refs": list, "verdict": str, "heuristic": str, "expectation": str, "reason": str,
+                                         "evidence_ids": list})
+        refs = it.get("refs", []) if not bad else []
         allowed = set().union(*[ev[x] for x in refs if x in ev]) if refs else set()
-        why = ("없는 묶음·관계 ID" if not refs or any(x not in ev for x in refs) else
+        why = ("필수 칸이 비었거나 형식이 다름" if bad else
+               "없는 묶음·관계 ID" if not refs or any(x not in ev for x in refs) else
                "그 묶음·관계에 없는 증거 ID" if not set(it.get("evidence_ids", [])) <= allowed else
                "없는 알려진 결함 ID" if it.get("known_id") and it["known_id"] not in known_ids else None)
         (dropped if why else ok).append({**it, **({"dropped": why} if why else {})})

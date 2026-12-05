@@ -22,14 +22,14 @@ from pathlib import Path
 import jsonschema
 from playwright.sync_api import sync_playwright
 
-from hunter import probes
 from hunter import charters as charter_lib
-from hunter import claude_runner, issues, loop, oracle, repro
+from hunter import claude_runner, engine, issues, loop, oracle, repro
 from hunter.explore import Explorer
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGETS = {"original": "target/original/virtual-controller.html", "clean": "target/clean_v2/virtual-controller.html",
-           "clean_v1": "target/clean/virtual-controller.html"}  # 고친 판 = v2(D-54·D-56), 옛 고친 판은 clean_v1
+# 결함 없는 판 'clean' = v2 본 평가의 결함 없는 판(v2 바탕, 2026-12-02 D-109). v1 본 평가의 고친 판은 'clean_v1eval'(v1은 태그 p3-v1-final에서 재현)
+TARGETS = {"original": "target/original/virtual-controller.html", "clean": "target/v2_base/virtual-controller.html",
+           "clean_v1eval": "target/clean_v2/virtual-controller.html", "clean_v1": "target/clean/virtual-controller.html"}
 MODE = {"skeleton": "한 줄 시연", "systematic": "AI 없이(옛 방식: 조건 2개 조합만)", "deep": "AI 없이", "ai": "AI 함께"}  # 화면에 보이는 쉬운 이름(docs/용어풀이.md)
 PAGE_ERROR_RULE = {"id": "PAGE-ERROR", "source": "사용자 동작 중 페이지 오류(AGENTS 4-1)", "layer": "2층", "note": ""}
 SKELETON_CHARTER = charter_lib.SKELETON  # 1단계 이름 유지(시험·문서에서 씀)
@@ -96,7 +96,7 @@ def confirm(browser, target, out, run_id, ex: Explorer, rules, rule_by_id, env, 
         where = f"장비 {vio['device']}번" if vio["device"] is not None else "화면"
         log(f"  {cid}: 규칙 {rule['id']} 어긋남 — {where} {vio['field']}={str(vio['actual'])[:40]} → 필요한 동작만 남기니 {len(small)}단계"
             f"({g['tries']}번 다시 해 봄) · 새 창에서 다시 해 보기 {rep['reproduced']}/2번 일어남")
-        base = {"id": cid, "rule_id": rule["id"], "layer": rule["layer"], "kind": "value", "signature": sig,
+        base = {"id": cid, "rule_id": rule["id"], "layer": rule["layer"], "kind": "value", "signature": sig, "charter_id": c.get("charter_id"),
                 "evidence": c["step_ids"], "repro": rep, "occurrences": g["occurrences"], "steps": small}
         if rep["reproduced"] == 1:
             suspects.append({**base, "status": "경합 의심(사람 검토)"})
@@ -132,7 +132,9 @@ def main(argv=None) -> int:
     ap.add_argument("--charters", default="skeleton", choices=["skeleton", "systematic", "deep", "ai"],
                     help="skeleton(한 줄 흐름) | systematic(비교군 '코드만') | ai(비교군 'AI 팀': 체계적 한 바퀴 + 탐색 설계관 라운드)")
     ap.add_argument("--budget", type=int, default=2000, help="동작 수 예산(systematic·ai)")
-    ap.add_argument("--rounds", type=int, default=8, help="라운드 상한(ai, 첫 라운드는 공통 앞부분). 예산을 다 쓸 때까지 돎")
+    ap.add_argument("--rounds", type=int, default=24, help="라운드 상한(ai, 첫 라운드는 공통 앞부분). 예산을 다 쓸 때까지 돎. "
+                    "v2는 탐색 설계관과 규칙 밖 탐색관이 번갈아 쓰므로 8 → 14(D-117), AI 몫이 약 4,000동작으로 늘어 14 → 24(D-119)")
+    ap.add_argument("--no-free", action="store_true", help="규칙 밖 탐색관(AI)을 부르지 않음(시험용, D-117)")
     ap.add_argument("--no-judge", action="store_true", help="의미 판정관(AI)을 부르지 않음(ai에서만 부름)")
     ap.add_argument("--no-outside", action="store_true", help="기준 밖 검토(AI)를 부르지 않음(ai에서만 부름, D-41)")
     ap.add_argument("--seed", type=int, default=0)
@@ -144,6 +146,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-cause", action="store_true",
                     help="원인 분석관(AI)만 부르지 않음 — 탐색 설계관·의미 판정관·기준 밖 검토는 그대로(--charters ai와 같이 씀). "
                          "2026-11-29 D-75: 미리 본 평가에서 한 실행에 59번 불려 구독 5시간 한도에 걸림, 찾기·채점과 무관")
+    ap.add_argument("--quick", action="store_true",
+                    help="(개발 확인용, 본 평가에서 쓰지 않음) 'AI 호출'의 공통 앞부분을 v2 기능 시험 30개·v2 비교 틀로 줄여 AI 단계가 빨리 돌게 함(2026-12-03)")
     ap.add_argument("--run-id", help="실행 번호를 직접 정함(클라우드: 일마다 따로 도는 기계라 R001이 겹치므로 일 이름을 씀, 2026-11-29)")
     a = ap.parse_args(argv)
     if a.run_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}", a.run_id):
@@ -171,6 +175,8 @@ def main(argv=None) -> int:
     # 판단 보류 목록은 원본(과 옛 고친 판)에만: v2와 결함 심은 판에는 그 결함이 없음(D-56)
     holds = oracle.load_holds() if a.target in ("original", "clean_v1") else []
     rule_by_id = {r["id"]: r for r in rules}
+    if engine.is_v2(str(target)):   # v2 카드 위반 이슈가 '페이지 오류' 규칙으로 적히지 않게(2026-12-02)
+        rule_by_id.update({r["id"]: r for r in engine.rules_v2()})
     chs = {"skeleton": [SKELETON_CHARTER], "systematic": charter_lib.systematic(a.seed), "deep": [], "ai": []}[a.charters]
     budget = sum(len(c["steps"]) for c in chs) if a.charters == "skeleton" else a.budget
     lines = []
@@ -179,7 +185,13 @@ def main(argv=None) -> int:
         print(s)
         lines.append(s)
 
-    log(f"[{run_id}] 시험하는 판: {tname} · 규칙 카드 {len(rules)}개 · 방식: {MODE.get(a.charters, a.charters)} · 최대 {budget}동작")
+    v2n = f" + v2 카드 {len(engine.rules_v2())}개(v2 판)" if engine.is_v2(str(target)) else ""
+    log(f"[{run_id}] 시험하는 판: {tname} · 규칙 카드 {len(rules)}개{v2n} · 방식: {MODE.get(a.charters, a.charters)} · 최대 {budget}동작")
+    if a.charters == "ai":
+        bad = claude_runner.preflight()
+        if bad:
+            log(f"[{run_id}] 시작 전 확인 실패 → 탐색하지 않음: {bad}")
+            return 2
     t0 = time.time()
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=not a.headed, slow_mo=a.slow_ms if a.headed else 0)
@@ -192,12 +204,18 @@ def main(argv=None) -> int:
         if a.charters == "ai":
             if a.no_ai:
                 sys.exit("--charters ai는 AI를 부르므로 --no-ai와 같이 쓸 수 없음")
-            calls, rounds, stopped = loop.ai_rounds(ex, rules, budget, a.rounds, log, a.seed, probes_first=probes.battery(a.seed))
+            if a.quick:   # 확인용: 공통 앞부분을 줄여 탐색 설계관·판정관·기준 밖 검토가 짧은 예산 안에서 돌게 함
+                from hunter import charters_v2
+                calls, rounds, stopped = loop.ai_rounds(ex, rules, budget, a.rounds, log, a.seed, base=loop.common_prefix(a.seed, target)[:30],
+                                                        probes_first=charters_v2.battery(a.seed), free=not a.no_free)
+            else:
+                calls, rounds, stopped = loop.ai_rounds(ex, rules, budget, a.rounds, log, a.seed, probes_first=loop.probe_battery(a.seed, target),
+                                                        free=not a.no_free)
         elif a.charters == "deep":  # AI 없이(D-51): 공통 앞부분 + 비교 틀 묶음 + 남은 예산은 무작위 길게 누르기
-            base = loop.common_prefix(a.seed)
+            base = loop.common_prefix(a.seed, target)
             ex.run_charters(base)
             n0 = ex.n_actions
-            ex.run_relations(probes.battery(a.seed))
+            ex.run_relations(loop.probe_battery(a.seed, target))
             log(f"  조건 2개·3개 조합 {len(base)}개 → 누르기 {n0}번 · 비교 틀 묶음 누르기 {ex.n_actions - n0}번")
             nw = ex.run_walks(random.Random(a.seed))
             log(f"  상태를 보며 무작위로 길게 누르기 {nw}번(남은 예산)")
@@ -218,7 +236,13 @@ def main(argv=None) -> int:
             jcalls, sem = loop.judge(out, ex, rules, run_id, log)
             calls += jcalls
             sfound, scalls = loop.semantic_confirm(out, ex, sem, rule_by_id, target, env, use_cause, log, run_id)
-            found += sfound
+            for x in sfound:   # 재현 스크립트가 있는 안내 문구 신고도 값 신고처럼 2번 중 2번일 때만 '찾은 것'(2026-12-05 전체 점검 A5)
+                rp = x.get("repro")
+                if rp is not None and rp.get("reproduced", 0) < 2:
+                    suspects.append({**x, "status": "경합 의심(사람 검토)" if rp.get("reproduced") == 1 else
+                                     "재현 안 됨(버림)" if not rp.get("exec_errors") else "실행 오류(버림)"})
+                else:
+                    found.append(x)
             calls += scalls
         common_used = 0
         if a.charters == "ai":  # AI가 제안·사람이 승인한 상식 규칙은 'AI 함께'에서만 씀(AI 없이 = AI가 전혀 안 들어감, D-43)
@@ -228,6 +252,13 @@ def main(argv=None) -> int:
         if a.charters == "ai" and not a.no_outside:
             ocalls, outside = loop.review_outside(out, ex, rules, target, run_id, log)  # 기준 밖 검토(D-41)
             calls += ocalls
+        free_out = None
+        if getattr(ex, "free", None) is not None:   # 규칙 밖 탐색관 마지막 검토·재현(D-117). 의심은 기준 밖 의심과 같이 셈
+            fcalls, free_out = ex.free.finish(out, target, run_id)
+            calls += fcalls
+            outside = outside or {"suspects": [], "rule_questions": []}
+            outside["suspects"] = (outside.get("suspects") or []) + free_out["suspects"]
+            outside["free"] = {k: v for k, v in free_out.items() if k != "suspects"}
         if a.headed:
             quiet.close()
         browser.close()
@@ -238,13 +269,20 @@ def main(argv=None) -> int:
         "run_id": run_id, "arm": "ai_team" if a.charters == "ai" else "code_only",
         "target": {"name": tname, "path": rel(target) if target.is_relative_to(ROOT) else tname, "sha256": sha(target)},
         "inputs": {"rule_cards_sha256": sha(ROOT / "rules/rule_cards.yaml"),
+                   **({"rule_cards_v2_sha256": sha(ROOT / "rules/v2/rule_cards.yaml")} if engine.is_v2(str(target)) else {}),
                    "holds_sha256": sha(ROOT / "rules/보류_목록.yaml") if (ROOT / "rules/보류_목록.yaml").exists() else None,
                    "cause_prompt_sha256": sha(ROOT / "agents/cause_analyst.md"),
-                   "designer_prompt_sha256": sha(ROOT / "agents/explore_designer.md"),
+                   "designer_prompt_sha256": sha(loop.designer_files(target)[0]),
                    "judge_prompt_sha256": sha(ROOT / "agents/semantic_judge.md"),
                    "outside_prompt_sha256": sha(ROOT / "agents/anomaly_review.md"),
+                   **({"free_prompt_sha256": sha(ROOT / "agents/free_hunter.md")} if free_out is not None else {}),
                    "common_rules_sha256": sha(ROOT / "rules/상식_규칙.yaml") if (ROOT / "rules/상식_규칙.yaml").exists() else None,
-                   "charters": a.charters, "seed": a.seed, "charter_count": len(ex.charters_done),
+                   # 두 방식의 공통 앞부분이나 AI 입력을 바꾸는 파일(2026-12-05 전체 점검 A8)
+                   "more_inputs_sha256": {p: sha(ROOT / p) for p in ("rules/시험축.yaml", "rules/답변.yaml", "rules/v2/답변.yaml",
+                                                                     "rules/알려진_결함.yaml", "docs/v2/02_PRODUCT_SRS_v2.md",
+                                                                     "docs/계약/01_동작목록.md", "docs/계약/01_동작목록_v2.md")
+                                          if (ROOT / p).exists()},
+                   "charters": a.charters, "seed": a.seed, "charter_count": len(ex.charters_done), **({"quick": True} if a.quick else {}),
                    "cause_analyst": use_cause},  # 원인 분석관을 불렀는지(D-75: 본 평가는 두 방식 모두 끔)
         "env": {**env, "Claude Code": claude_runner.cli_version() if calls else "(호출 없음)"},
         "budget": {"actions": budget, "rounds": a.rounds if a.charters == "ai" else 1, "max_confirm": a.max_confirm},

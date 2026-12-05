@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 from playwright.sync_api import Browser
 
-from hunter import oracle
-from hunter.vccs import Vccs
+from hunter import engine, oracle
 
 ROOT = Path(__file__).resolve().parents[1]
 EXEC_ERROR_RC = 3  # 재현 스크립트가 실행 오류로 멈춘 경우(재현도 비재현도 아님)
@@ -25,14 +25,14 @@ def first_hit(browser: Browser, target: Path, steps: list[dict], rules: list[dic
               with_violation: bool = False):
     """새 창에서 steps를 실행하며 같은 위반이 처음 나온 단계 번호(0부터)를 돌려줍니다. 실행 오류가 나면 None.
     with_violation이면 (번호, 그때의 위반)을 돌려줍니다."""
-    v = Vccs(browser, target).open()
-    ctx = oracle.Ctx()
+    v = engine.open_vccs(browser, target)
+    ctx = engine.new_ctx(target)
     try:
         for i, s in enumerate(steps):
             rec = v.run(s)
             if not rec["ok"]:
                 return (None, None) if with_violation else None
-            viol, _, _ = oracle.evaluate(rules, rec, ctx)
+            viol, _, _ = engine.evaluate(rules, rec, ctx)
             hit = next((x for x in viol if oracle.same(x, want)), None)
             if hit:
                 return (i, hit) if with_violation else i
@@ -111,7 +111,7 @@ ROOT = _root()
 sys.path.insert(0, str(ROOT))
 from playwright.sync_api import sync_playwright  # noqa: E402
 from hunter import oracle  # noqa: E402
-from hunter.vccs import Vccs  # noqa: E402
+from hunter import engine  # noqa: E402
 
 TARGET = Path(os.environ.get("VCCS_TARGET_HTML") or ROOT / {target_rel!r})
 SETUP_STEPS = {setup!r}
@@ -123,14 +123,14 @@ def test_repro_{slug}():
     rules = oracle.load_rules()
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        v = Vccs(browser, TARGET).open()
-        ctx = oracle.Ctx()
+        v = engine.open_vccs(browser, TARGET)
+        ctx = engine.new_ctx(TARGET)
         try:
             for n, s in enumerate(SETUP_STEPS + USER_STEPS, 1):
                 step = v.run(s)
                 if not step["ok"]:
                     pytest.exit(f"실행 오류({{n}}번째 단계): {{step['error']}}", returncode={rc})
-                viol, _, _ = oracle.evaluate(rules, step, ctx)
+                viol, _, _ = engine.evaluate(rules, step, ctx)
                 hit = [x for x in viol if oracle.same(x, WANT)]
                 assert not hit, f"{{WANT['rule_id']}} 위반({{n}}번째 단계 뒤): 기대 {{hit[0]['expected']}}, 실제 {{hit[0]['actual']}}"
         finally:
@@ -178,6 +178,19 @@ def write_script(path: Path, rule: dict, violation: dict, steps: list[dict], tar
     return hashlib.sha256(text.encode("utf-8")).hexdigest().upper()
 
 
+def classify(returncode: int, stdout: str) -> bool | None:
+    """pytest 결과 → True(재현: 확인문이 실패) / False(통과) / None(실행 오류).
+    2026-12-05(전체 점검 A2): 예전에는 '시험 실패 = 재현'이라 창 열기 시간 초과 같은 파이썬 오류도 재현으로 셌음(컴퓨터가 느릴 때
+    거짓 재현). 재현 스크립트 틀은 모두 결과를 assert로만 내므로, 짧은 요약(-rf)의 실패 줄이 확인문 실패일 때만 재현으로 셈."""
+    if returncode == 0:
+        return False
+    if returncode == 1:
+        fails = [ln for ln in (stdout or "").splitlines() if ln.startswith("FAILED ")]
+        if fails and all(re.search(r" - (AssertionError|assert )", ln) for ln in fails):
+            return True
+    return None
+
+
 def run_script(path: Path, times: int = 2, env_target: Path | None = None, retries_on_exec_error: int = 2) -> list[bool | None]:
     """재현 스크립트를 따로 된 프로세스(새 창)에서 times번 돌립니다.
 
@@ -186,15 +199,20 @@ def run_script(path: Path, times: int = 2, env_target: Path | None = None, retri
     import os
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
+    env["COLUMNS"] = "4000"  # 짧은 요약 줄이 화면 폭에 잘리면 확인문 실패인지 못 읽음(classify)
     if env_target:
         env["VCCS_TARGET_HTML"] = str(env_target)
     out = []
     for _ in range(times):
         res = None
         for _attempt in range(1 + retries_on_exec_error):
-            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(path)],
-                               capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT), env=env, timeout=300)
-            res = True if r.returncode == 1 else False if r.returncode == 0 else None
+            try:
+                r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-rf", "-p", "no:cacheprovider", str(path)],
+                                   capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT), env=env, timeout=300)
+            except subprocess.TimeoutExpired:  # 브라우저가 멈춤 → 실행 오류(실행 전체를 죽이지 않음, 2026-12-05 전체 점검 A3)
+                res = None
+                continue
+            res = classify(r.returncode, r.stdout)
             if res is not None:
                 break  # 실행 오류(버튼을 못 누름 등)일 때만 다시 돌림. 통과·실패는 그대로 씀
         out.append(res)
@@ -205,7 +223,7 @@ TOAST_SCRIPT = '''"""재현 스크립트 — 의미 후보 (자동 생성, 손�
 
 - 규칙: {rule_ids} (의미 판정관이 '결함'으로 판정, 사람 확인 전)
 - 판정 이유: {reason}
-- 마지막 단계 뒤 안내가 아래 글이면 이 시험은 실패합니다(=재현). 글이 바뀌면 통과합니다.
+- 마지막 단계 뒤 안내가 아래 글이면(뜻이 틀린 조각 QUOTE가 있으면 그 조각이 들어 있으면) 이 시험은 실패합니다(=재현). 아니면 통과합니다.
 - 실행 오류면 종료 코드 {rc}로 멈춥니다.
 """
 import os
@@ -225,39 +243,44 @@ def _root():
 ROOT = _root()
 sys.path.insert(0, str(ROOT))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from hunter.vccs import Vccs  # noqa: E402
+from hunter import engine  # noqa: E402
 
 TARGET = Path(os.environ.get("VCCS_TARGET_HTML") or ROOT / {target_rel!r})
 STEPS = {steps!r}
 OBSERVED = {text!r}
+QUOTE = {quote!r}   # 의미 판정관이 짚은 '뜻이 틀린 부분'(없으면 안내 전체를 비교, 2026-12-02)
 
 
 def test_repro_notice():
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        v = Vccs(browser, TARGET).open()
+        v = engine.open_vccs(browser, TARGET)
         try:
-            last = None
+            last = []
             for n, s in enumerate(STEPS, 1):
                 step = v.run(s)
                 if not step["ok"]:
                     pytest.exit(f"실행 오류({{n}}번째 단계): {{step['error']}}", returncode={rc})
                 if step["toasts"]:
-                    last = step["toasts"][-1]["text"]
-            assert last != OBSERVED, f"같은 안내가 다시 나옴: {{last}}"
+                    last = [t["text"] for t in step["toasts"]]   # 마지막으로 안내가 나온 단계의 안내 전부
+            if QUOTE:
+                assert not any(QUOTE in t for t in last), f"뜻이 틀린 부분이 다시 나옴: {{last}}"
+            else:
+                assert OBSERVED not in last, f"같은 안내가 다시 나옴: {{last}}"
         finally:
             v.close()
             browser.close()
 '''
 
 
-def write_toast_script(path: Path, rule_ids: list[str], reason: str, steps: list[dict], text: str, target: Path) -> str:
+def write_toast_script(path: Path, rule_ids: list[str], reason: str, steps: list[dict], text: str, target: Path,
+                       quote: str | None = None) -> str:
     try:
         rel = str(Path(target).resolve().relative_to(ROOT)).replace("\\", "/")
     except ValueError:
         rel = str(Path(target).resolve())
     body = TOAST_SCRIPT.format(rule_ids=", ".join(rule_ids), reason=reason.replace('"""', "'''")[:300], rc=EXEC_ERROR_RC,
-                               target_rel=rel, steps=steps, text=text)
+                               target_rel=rel, steps=steps, text=text, quote=(quote if quote and quote in text else None))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(body, encoding="utf-8")
     return hashlib.sha256(body.encode("utf-8")).hexdigest().upper()
@@ -289,7 +312,7 @@ ROOT = _root()
 sys.path.insert(0, str(ROOT))
 from playwright.sync_api import sync_playwright  # noqa: E402
 from hunter import anomaly  # noqa: E402
-from hunter.vccs import Vccs  # noqa: E402
+from hunter import engine  # noqa: E402
 
 TARGET = Path(os.environ.get("VCCS_TARGET_HTML") or ROOT / {target_rel!r})
 KIND = {kind!r}
@@ -301,7 +324,7 @@ FLAGGED = {flagged!r}
 
 
 def _play(browser, steps):
-    v = Vccs(browser, TARGET).open()
+    v = engine.open_vccs(browser, TARGET)
     toasts, last = [], None
     try:
         for n, s in enumerate(steps, 1):
@@ -344,6 +367,82 @@ def write_outside_script(path: Path, kind: str, item: dict, seq_a: list, seq_b: 
     body = OUTSIDE_SCRIPT.format(kind=kind, heuristic=clean(item.get("heuristic", "")), expectation=clean(item.get("expectation", "")),
                                  reason=clean(item.get("reason", "")), rc=EXEC_ERROR_RC, target_rel=rel, seq_a=seq_a, seq_b=seq_b,
                                  parts=parts, expect=expect, flagged=flagged)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+    return hashlib.sha256(body.encode("utf-8")).hexdigest().upper()
+
+
+SCREEN_SCRIPT = '''"""재현 스크립트 — 기준 밖 의심(규칙 밖 탐색관) (자동 생성, 손으로 고치지 않음, D-117)
+
+- 증상: {symptom_txt}
+- 요구사항대로라면: {expectation}
+- AI 이유: {reason}
+- 의심한 화면이 다시 나오면 이 시험은 실패합니다(=재현). 안 나오면 통과합니다. 실행 오류면 종료 코드 {rc}.
+- 규칙 카드 위반이 아니라 '기준 밖 의심'입니다. 결함인지는 사람이 정합니다.
+"""
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+
+def _root():
+    for p in Path(__file__).resolve().parents:
+        if (p / "hunter" / "vccs.py").exists():
+            return p
+    raise RuntimeError("저장소 위치를 찾지 못함")
+
+
+ROOT = _root()
+sys.path.insert(0, str(ROOT))
+from playwright.sync_api import sync_playwright  # noqa: E402
+from hunter import engine, screen_map  # noqa: E402
+
+TARGET = Path(os.environ.get("VCCS_TARGET_HTML") or ROOT / {target_rel!r})
+STEPS = {steps!r}
+SYMPTOM = {symptom!r}
+QUOTE = {quote!r}
+ELEMENT = {element!r}
+
+
+def test_screen_suspect():
+    if not STEPS:
+        pytest.exit("재현할 절차가 없음", returncode={rc})
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        v = engine.open_vccs(browser, TARGET)
+        try:
+            for n, s in enumerate(STEPS[:-1], 1):
+                rec = v.run(s)
+                if not rec["ok"]:
+                    pytest.exit(f"실행 오류({{n}}번째 단계): {{rec['error']}}", returncode={rc})
+            before = screen_map.lines(v.read_state()["screen"])
+            last = v.run(STEPS[-1])
+            if not last["ok"]:
+                pytest.exit(f"실행 오류(마지막 단계): {{last['error']}}", returncode={rc})
+        finally:
+            v.close()
+            browser.close()
+    if SYMPTOM == "wrong_text":
+        assert QUOTE not in screen_map.text_after(last), f"의심한 글이 다시 나옴: {{QUOTE}}"
+    else:
+        after = screen_map.lines(last["state"]["screen"])
+        assert ELEMENT in after and before.get(ELEMENT) != after.get(ELEMENT), f"의심한 요소가 이번에도 안 바뀜: {{ELEMENT}}"
+'''
+
+
+def write_screen_script(path: Path, item: dict, steps: list, target: Path) -> str:
+    """규칙 밖 탐색관 의심의 재현 스크립트(D-117): 절차를 새 창에서 다시 누르고, 잘못 나온 글이 다시 나오거나 그 요소가 또 안 바뀌면 실패."""
+    try:
+        rel = str(Path(target).resolve().relative_to(ROOT)).replace("\\", "/")
+    except ValueError:
+        rel = str(Path(target).resolve())
+    clean = lambda t: str(t or "").replace('"""', "'''")[:300]
+    sym = (f"잘못 나온 글 '{item.get('quote')}'" if item.get("symptom") == "wrong_text" else f"안 바뀐 화면 요소 '{item.get('element')}'")
+    body = SCREEN_SCRIPT.format(symptom_txt=clean(sym), expectation=clean(item.get("expectation")), reason=clean(item.get("reason")),
+                                rc=EXEC_ERROR_RC, target_rel=rel, steps=steps, symptom=item.get("symptom"),
+                                quote=item.get("quote") or "", element=item.get("element") or "")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(body, encoding="utf-8")
     return hashlib.sha256(body.encode("utf-8")).hexdigest().upper()

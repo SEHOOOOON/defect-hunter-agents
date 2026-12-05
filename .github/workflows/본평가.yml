@@ -9,7 +9,7 @@ on:
   workflow_dispatch:          # 버튼(GitHub 웹·휴대폰 앱). 쓰기 권한이 있는 사람만 누를 수 있음
     inputs:
       plan:
-        description: "실행 종류: quick = 빠른 확인('탐색 중 AI 미호출' 1번, 고친 판 v2), smoke = 미리 본 평가(본 평가와 같은 길을 작게, AI 2번), merged = 본 평가(사본 n장, 4n + 6번, 분석 계획 v2), rehearsal = 리허설(봉인 안 쓰는 연습 사본 2장 + 고친 판, 7,000동작 8번, 채점은 이 컴퓨터에서)"
+        description: "실행 종류: quick = 빠른 확인('탐색 중 AI 미호출' 1번, 고친 판 v2), smoke = 미리 본 평가(본 평가와 같은 길을 작게, AI 2번), merged = 본 평가(사본 n장, 4n + 6번, 분석 계획 v2), rehearsal = 리허설(v2, D-124: 결함 없는 판 'AI 미호출' 씨앗 1·2·3 + v2 바탕 연습 사본 2장·결함 없는 판 'AI 호출' 1번씩, 7,000동작 6번)"
         type: choice
         options: [quick, smoke, merged, rehearsal]
         default: quick

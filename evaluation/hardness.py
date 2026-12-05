@@ -22,15 +22,18 @@ sys.path.insert(0, str(ROOT))
 from evaluation.bank import CLEAN  # noqa: E402
 from evaluation.seal import snapshot  # noqa: E402
 from hunter import charters as charter_lib  # noqa: E402
+from hunter import charters_v2, engine  # noqa: E402
 from hunter.explore import validate_charter  # noqa: E402
 
-SEED, ROUNDS = 0, 2
+# v2(2026-12-02, D-106): '쉬움' 기준 = v1 조건 2개 조합 1바퀴 + v2 기능 × 조건 1바퀴(공통 앞부분의 첫 두 묶음). v2는 동작이 약 5배 느려 v1 부분을 1바퀴로
+V2 = engine.is_v2(str(CLEAN))
+SEED, ROUNDS = 0, (1 if V2 else 2)
 CACHE = ROOT / "evaluation" / "hardness_clean_cache.json"
 
 
 def charters() -> list[dict]:
     out = []
-    for ch in charter_lib.systematic(SEED, rounds=ROUNDS):
+    for ch in charter_lib.systematic(SEED, rounds=ROUNDS) + (charters_v2.systematic(SEED) if V2 else []):
         steps, dropped = validate_charter(ch)
         if steps and not dropped:
             out.append({"charter_id": ch["charter_id"], "steps": steps})
@@ -38,7 +41,8 @@ def charters() -> list[dict]:
 
 
 def clean_snapshots(browser, chs: list[dict]) -> dict:
-    key = {"clean_sha256": hashlib.sha256(CLEAN.read_bytes()).hexdigest().upper(), "seed": SEED, "rounds": ROUNDS, "n": len(chs)}
+    # snap: 정상판과 견주는 내용의 판(2026-12-03 v2 단계 기록·명령 시간을 더함 → 옛 저장값은 다시 계산)
+    key = {"clean_sha256": hashlib.sha256(CLEAN.read_bytes()).hexdigest().upper(), "seed": SEED, "rounds": ROUNDS, "n": len(chs), "snap": 2}
     if CACHE.exists():
         c = json.loads(CACHE.read_text(encoding="utf-8"))
         if c.get("key") == key:

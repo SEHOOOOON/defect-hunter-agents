@@ -12,7 +12,7 @@
   열지 못함이면 그 일은 '실패'. 실패한 일은 같은 씨앗으로 한 번만 다시(`run --retry-failed`), 두 번 실패하면 '실패'로 결과표에 남김.
 
 실행:
-  python -m evaluation.run_eval plan merged evaluation/plans/본평가_v2.json → 본 평가 계획(분석 계획 v2: 합친 사본, 4n + 6번)
+  python -m evaluation.run_eval plan merged evaluation/plans/본평가_v2.json → 본 평가 계획(합친 사본; v2 판 4n + 2번, v1 판 4n + 6번)
   python -m evaluation.run_eval plan main  evaluation/plans/본평가.json [--ai-cap 70] → (옛) 결함 하나씩 판 85번 계획(분석 계획 v1)
   python -m evaluation.run_eval plan rehearsal evaluation/plans/리허설.json  → 개발용 변형판으로 작은 리허설 계획
   python -m evaluation.run_eval plan mutants evaluation/plans/변이.json      → 자동 변이판 'AI 없이' 짧게(결과표와 따로)
@@ -82,7 +82,8 @@ def mutant_plan() -> list[dict]:
 
 def merged_plan(copies: list[dict] | None = None, targets: str = "p3-sealed/targets", budget: int = 7000) -> list[dict]:
     """분석 계획 v2 3절(D-61·D-62): 합친 사본 n장 × ('탐색 중 AI 미호출' 씨앗 1·2·3 + '탐색 중 AI 호출' 씨앗 1)
-    + 고친 판 v2 두 방식 1번씩 + 맨 뒤에 첫째 보통 결함 사본·첫째 어려운 결함 사본의 'AI 호출' 씨앗 2·3 = 4n + 6번.
+    + 고친 판 v2 두 방식 1번씩 + 맨 뒤에 첫째 보통 결함 사본·첫째 어려운 결함 사본의 'AI 호출' 씨앗 2·3 = 4n + 6번(v1 판).
+    v2 판(분석계획_v2판, D-109): 사본마다 'AI 호출' 씨앗 1·2·3 + 'AI 미호출' 씨앗 1 + 고친 판 두 방식 1번씩 = 4n + 2번.
     순서: ① 사본마다 AI 호출 1·미호출 1을 번갈아 → ② v2 → ③ 미호출 2·3 → ④ AI 호출 2·3(사용자: 늘어난 실행은 맨 뒤).
     사본 목록은 합치기(evaluation/merge_bank.py)가 봉인 폴더에 남긴 targets/사본_목록.json(이름·종류만).
     targets: 사본 판 폴더(봉인 'p3-sealed/targets', 연습 'evaluation/practice_merged/targets', 클라우드 'boards')."""
@@ -92,16 +93,24 @@ def merged_plan(copies: list[dict] | None = None, targets: str = "p3-sealed/targ
             raise SystemExit("사본 목록이 없음: 먼저 python -m evaluation.merge_bank 로 사본을 만드세요")
         copies = json.loads(f.read_text(encoding="utf-8"))
     jobs = []
+    v2 = _v2_eval()
+
+    kinds = {c["name"]: c.get("kind") for c in copies}
 
     def add(arm, name, seed):
         t = "clean" if name == "clean" else f"{targets}/{name}/virtual-controller.html"
-        jobs.append({"job": f"{'K' if arm == 'code_only' else 'A'}-{name}-{seed}", "group": name, "arm": arm, "target": t,
+        jobs.append({"job": f"{'K' if arm == 'code_only' else 'A'}-{name}-{seed}", "group": name, "kind": kinds.get(name), "arm": arm, "target": t,
                      "budget": budget, "seed": seed, "run_id": None, "status": "대기"})
     for c in copies:
         add("ai_team", c["name"], 1)
         add("code_only", c["name"], 1)
     add("ai_team", "clean", 1)
     add("code_only", "clean", 1)
+    if v2:   # v2(D-109): 'AI 호출'이 주인공 → 사본마다 AI 호출 씨앗 2·3을 더함(3번 중 2번 이상 = 찾음). 'AI 미호출'은 씨앗 1만(짝 비교용)
+        for seed in (2, 3):
+            for c in copies:
+                add("ai_team", c["name"], seed)
+        return jobs
     for seed in (2, 3):
         for c in copies:
             add("code_only", c["name"], seed)
@@ -111,6 +120,13 @@ def merged_plan(copies: list[dict] | None = None, targets: str = "p3-sealed/targ
             if c:
                 add("ai_team", c["name"], seed)
     return jobs
+
+
+def _v2_eval() -> bool:
+    """평가 틀 정상판이 v2 바탕이면 v2 본 평가(D-105)."""
+    from evaluation.bank import CLEAN
+    from hunter import engine
+    return engine.is_v2(str(CLEAN))
 
 
 def rehearsal_plan() -> list[dict]:
@@ -210,6 +226,11 @@ def retry_failed(plan_path: Path) -> int:
         plan = _load(plan_path)
         for job in plan["jobs"]:
             if job["status"].startswith("실패"):
+                # 구독 한도로 끊긴 실패는 '한 번 다시' 횟수에 안 셈(D-88, 클라우드 다시돌리기.yml과 같게 5번까지,
+                # 2026-12-05 전체 점검 C3: 예전엔 한도 실패도 횟수에 세어 한도에 두 번 걸리면 영구 '실패'가 됐음)
+                if LIMIT_TAG in str(job.get("fail_reason") or "") and job.get("limit_retries", 0) < 5:
+                    job["limit_retries"] = job.get("limit_retries", 0) + 1
+                    job["tries"] = max(0, job.get("tries", 1) - 1)
                 if job.get("tries", 1) < 2:
                     job.setdefault("earlier", []).append({k: job.get(k) for k in ("run_id", "fail_reason", "error")})
                     job.update(status="대기", run_id=None)
@@ -233,7 +254,11 @@ def finish(plan_path: Path, job_id: str, **fields) -> None:
 # 시간 상한(분석 계획 v2 3절): 넘으면 그 일은 '실패'
 TIME_CAP_S = {"code_only": 240 * 60, "ai_team": 300 * 60}
 # 탐색에 쓰이는 AI 역할: 이 호출이 끝내 실패하면 그 실행은 '실패'(원인 분석관 실패는 탐색·채점에 영향이 없어 기록만)
-EXPLORE_ROLES = ("탐색 설계관", "의미 판정관", "의미 판정관(기준 밖 검토)")
+# 2026-12-05 전체 점검 C1: '규칙 밖 탐색관'(AI 몫의 절반, D-117)을 더함 — 예전엔 빠져 있어 끝내 실패해도 실행이 '유효'였음
+EXPLORE_ROLES = ("탐색 설계관", "의미 판정관", "의미 판정관(기준 밖 검토)", "규칙 밖 탐색관")
+LIMIT_RE = re.compile(r"hit your|usage limit|limit.*resets", re.I)   # 구독 한도 문구(클라우드 다시돌리기.yml과 같음)
+LIMIT_TAG = "구독 한도"
+MIN_ACTED_SHARE = 0.95   # 합격 기준 4절 '유효': 예정 동작의 95% 이상 누름
 
 
 def failure_reason(led: dict) -> str | None:
@@ -243,7 +268,13 @@ def failure_reason(led: dict) -> str | None:
         return f"탐색 멈춤: {c['explore_stopped']}"
     bad = {r: n for r, n in (c.get("ai_failed") or {}).items() if r in EXPLORE_ROLES and n}
     if bad:
-        return "AI 호출 실패: " + ", ".join(f"{r} {n}번" for r, n in bad.items())
+        limit = any(LIMIT_RE.search(str(x.get("result") or "")) for x in led.get("calls") or [] if x.get("result") != "성공")
+        return "AI 호출 실패: " + ", ".join(f"{r} {n}번" for r, n in bad.items()) + (f"({LIMIT_TAG})" if limit else "")
+    # 2026-12-05 전체 점검 C7: 합격 기준 4절의 '예정 동작 95% 이상'(예전엔 코드에 없었음). 'AI 호출'만 끝에 하는 상식 규칙 확인은 뺌
+    budget = (led.get("budget") or {}).get("actions") or 0
+    acted = (c.get("actions") or 0) - (c.get("common_rule_actions") or 0)
+    if budget and acted < budget * MIN_ACTED_SHARE:
+        return f"예산 중단: 예정 {budget}동작 중 {acted}동작만 누름({acted / budget:.0%}, 멈춘 이유: {led.get('stopped')})"
     return None
 
 

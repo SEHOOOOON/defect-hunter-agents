@@ -1,0 +1,112 @@
+{
+ "variant_id": "MP-01",
+ "variant_sha256": "0CA11A29703FB551CF804065F5C514F20A2B38099517B97AB0955D9E9E698E42",
+ "proofs": [
+  {
+   "defect_id": "DV-01-a",
+   "observable": true
+  },
+  {
+   "defect_id": "DV-02-a",
+   "observable": true
+  },
+  {
+   "defect_id": "DV-03-a",
+   "observable": true
+  },
+  {
+   "defect_id": "DV-04-a",
+   "observable": true
+  },
+  {
+   "defect_id": "DV-04-b",
+   "observable": true
+  },
+  {
+   "defect_id": "DV-05-a",
+   "observable": true
+  },
+  {
+   "defect_id": "DV-06-a",
+   "observable": true
+  },
+  {
+   "defect_id": "DV-07-a",
+   "observable": true
+  }
+ ],
+ "verdicts": [
+  {
+   "order": 1,
+   "defect_id": "DV-01-a",
+   "from_variant": "DV-01",
+   "group": "다",
+   "layer": "1층",
+   "status": "받음",
+   "copy": "MP-01"
+  },
+  {
+   "order": 2,
+   "defect_id": "DV-02-a",
+   "from_variant": "DV-02",
+   "group": "나",
+   "layer": "1층",
+   "status": "받음",
+   "copy": "MP-01"
+  },
+  {
+   "order": 3,
+   "defect_id": "DV-03-a",
+   "from_variant": "DV-03",
+   "group": "라",
+   "layer": "1층",
+   "status": "받음",
+   "copy": "MP-01"
+  },
+  {
+   "order": 4,
+   "defect_id": "DV-04-a",
+   "from_variant": "DV-04",
+   "group": "마",
+   "layer": "2층",
+   "status": "받음",
+   "copy": "MP-01"
+  },
+  {
+   "order": 5,
+   "defect_id": "DV-04-b",
+   "from_variant": "DV-04",
+   "group": "가",
+   "layer": "1층",
+   "status": "받음",
+   "copy": "MP-01"
+  },
+  {
+   "order": 6,
+   "defect_id": "DV-05-a",
+   "from_variant": "DV-05",
+   "group": "밖",
+   "layer": "기준 밖",
+   "status": "받음",
+   "copy": "MP-01"
+  },
+  {
+   "order": 7,
+   "defect_id": "DV-06-a",
+   "from_variant": "DV-06",
+   "group": "밖",
+   "layer": "기준 밖",
+   "status": "받음",
+   "copy": "MP-01"
+  },
+  {
+   "order": 8,
+   "defect_id": "DV-07-a",
+   "from_variant": "DV-07",
+   "group": "다",
+   "layer": "1층",
+   "status": "받음",
+   "copy": "MP-01"
+  }
+ ]
+}

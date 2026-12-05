@@ -34,11 +34,13 @@ sys.path.insert(0, str(ROOT))
 from evaluation.bank import CLEAN, hint_check  # noqa: E402
 from hunter import claude_runner  # noqa: E402
 from hunter.explore import validate_charter  # noqa: E402
-from hunter.vccs import Vccs  # noqa: E402
+from hunter import engine  # noqa: E402
 
 SEALED = ROOT.parent / "p3-sealed"
-PROMPT = ROOT / "evaluation" / "prompts" / "blind_author.md"
-SCHEMA = ROOT / "evaluation" / "prompts" / "blind_author.schema.json"
+# v2 판이면(정상판에 v2 표시) v2 지침·출력 형식·요구사항·동작 목록을 씀(2026-12-02, D-105)
+V2 = engine.is_v2(str(CLEAN))
+PROMPT = ROOT / "evaluation" / "prompts" / ("blind_author_v2.md" if V2 else "blind_author.md")
+SCHEMA = ROOT / "evaluation" / "prompts" / ("blind_author_v2.schema.json" if V2 else "blind_author.schema.json")
 GROUP_OF = {1: "가", 2: "가", 4: "나", 5: "나", 7: "나", 8: "나", 9: "나", 3: "다", 6: "다", 12: "다", 16: "다", 19: "다",
             10: "라", 11: "라", 13: "라", 17: "라", 14: "마", 20: "마", 21: "마", 22: "마", 15: "바", 18: "바"}
 LAYER2 = {14, 20, 21, 22}
@@ -53,11 +55,36 @@ def source_excerpt() -> str:
     """출제자에게 줄 정상판 소스: 제어 화면 마크업과 제어 스크립트(시연·H/W 화면 부분은 뺌). 줄 번호를 붙입니다."""
     lines = CLEAN.read_text(encoding="utf-8").split("\n")
     parts = [(1800, 2000), (2071, 2900), (3023, 3345)]  # 고친 판 v2는 줄이 늘어 범위를 넓힘(D-56)
+    if V2:   # v2 판 = v1 고친 판 + 끝에 붙인 v2 확장·페이지 안 API·서버 모드(build_v2.py). v1 부분 줄 번호는 그대로, 서버 모드는 탐색이 쓰지 않아 뺌
+        a = _line_of(lines, "v2_extension.html")
+        b = _line_of(lines, "v2_server_mode.html") - 1
+        parts.append((a, b))
     out = []
     for a, b in parts:
         out.append(f"<!-- 정상판 {a}~{b}행 -->")
         out += lines[a - 1:b]
     return "\n".join(out)
+
+
+def _line_of(lines: list[str], part: str) -> int:
+    """v2 조각 파일의 첫 줄이 v2 판에서 몇째 줄인지(1부터)."""
+    first = (ROOT / "target" / "v2_base" / part).read_text(encoding="utf-8").split("\n")[0]
+    idx = [i for i, ln in enumerate(lines) if ln == first]
+    assert len(idx) == 1, f"{part} 첫 줄을 v2 판에서 하나로 못 찾음({len(idx)})"
+    return idx[0] + 1
+
+
+def area_of(clean: str, d: dict) -> str | None:
+    """결함의 기능 영역(2026-12-02, D-107): 고친 곳이 v2 확장 코드(v2_extension.html부터) 안이면 'v2', 원래 v1 코드 안이면 'v1'.
+    사람·AI 판단 없이 코드가 정함. 고친 곳이 둘에 걸치면 'v2'. v1 판이면 None."""
+    if not V2:
+        return None
+    first = (ROOT / "target" / "v2_base" / "v2_extension.html").read_text(encoding="utf-8").split("\n")[0]
+    start = clean.find(first)
+    pos = [clean.find(p["search"]) for p in d.get("patches") or [] if p.get("search")]
+    if start < 0 or not pos or min(pos) < 0:
+        return None
+    return "v2" if max(pos) >= start else "v1"
 
 
 def dev_bank_summaries() -> list[str]:
@@ -70,6 +97,19 @@ def dev_bank_summaries() -> list[str]:
 
 EXTRA = {"variants": ["EV-13"], "groups": {}, "outside": 2, "extra": True}
 HARD = {"variants": [f"HV-{i:02d}" for i in range(1, 7)], "groups": {}, "outside": 0, "hard": True}
+
+# v2 시험 문제 구성(2026-12-02 사용자 결정 U-12 'v1과 같은 규모', D-106): 보통 약 30(두 번, 출제 모델을 섞음) + 어려움 6.
+# 묶음별 수는 v1과 같고, 기능 영역은 약 2/3를 v2 기능(그룹·현황판·예약·이력·페이지 안 API·처리 중·현장 사건), 1/3을 v1 기능(제어 패널·단위·선택·잠금·오류·게이트웨이)에
+V2_AREAS = ("v2 기능(그룹·현황판·예약 운전·이력·페이지 안 API·적용 지연과 처리 중·일부 실패·현장 리모컨·재부팅·실내 온도)",
+            "v1 기능(제어 패널·온도 범위와 단위·선택과 복수 선택·잠금·오류 장비·게이트웨이·권한)")
+PARTS_V2 = [
+    {"variants": [f"EV-{i:02d}" for i in range(1, 7)], "groups": {"가": 2, "나": 3, "다": 3, "라": 2, "마": 4, "바": 2}, "outside": 1,
+     "areas": {"v2": 11, "v1": 6}, "model": "claude-opus-5-5"},
+    {"variants": [f"EV-{i:02d}" for i in range(7, 13)], "groups": {"가": 2, "나": 3, "다": 3, "라": 3, "마": 4, "바": 2}, "outside": 2,
+     "areas": {"v2": 13, "v1": 6}, "model": "claude-sonnet-5-5"},
+]
+if V2:
+    PARTS = PARTS_V2
 GOAL = {"가": 3, "나": 5, "다": 5, "라": 4, "마": 7, "바": 3}  # 묶음별 평가용 결함 목표의 아래 끝(PLAN 4-3)
 
 
@@ -94,20 +134,25 @@ def sealed_summaries() -> list[str]:
 
 
 def author_input(part: dict) -> str:
-    srs = (ROOT / "docs/원천/01_PRODUCT_SRS.md").read_text(encoding="utf-8")
+    srs = (ROOT / ("docs/v2/02_PRODUCT_SRS_v2.md" if V2 else "docs/원천/01_PRODUCT_SRS.md")).read_text(encoding="utf-8")
     types = (ROOT / "docs/02_결함유형표_초안.md").read_text(encoding="utf-8").split("## 확인 필요")[0]
     actions = (ROOT / "docs/계약/01_동작목록.md").read_text(encoding="utf-8").split("## 차터 형식")[0]
+    if V2:
+        actions += "\n" + (ROOT / "docs/계약/01_동작목록_v2.md").read_text(encoding="utf-8")
     if part.get("hard"):
         head = ("## 이번에 낼 것: 어려운 결함\n\n"
                 f"- 변형판 ID: {', '.join(part['variants'])} (변형판마다 결함 1~2개, 모두 10개쯤)\n"
-                "- **사람이 손으로 시험해서는 찾기 어려운 결함**만 낸다. 갈래(`hard`)를 하나 고른다:\n"
+                "- **사람이 손으로 시험해서는 찾기 어려운 결함**만 낸다. 갈래(`hard`)를 하나 고른다:\n" +
+                ("  - (v2) 모두 v2 기능에 낸다. 특히 시간·순서가 겹칠 때(처리 중에 다른 조작, 재부팅·예약 시각·통신 끊김이 겹침, 요일·자정 경계)나 "
+                 "두 길을 견줄 때(화면과 API, 예약 실행과 직접 적용, 그룹 일괄과 하나씩)만 드러나는 결함이 좋다. 갈래 이름은 아래 다섯 가지 중에서 고른다\n" if V2 else "") +
                 "  - `조건 3개 이상`: 잠금·오류·VIEWER·게이트웨이·복수 선택·화씨 같은 조건이 3개 이상 겹칠 때만 드러남\n"
                 "  - `누적·긴 순서`: 같은 일을 여러 번 하거나(예: 같은 장비에 세 번째 적용부터), 6단계 이상의 특정 순서 뒤에만 드러남\n"
                 "  - `규모`: 한 번에 많은 장비(5대 넘게)를 다룰 때만 드러남\n"
                 "  - `두 길 비교`: 각 결과는 그럴듯해 보이지만, 같은 일을 다른 길로 했을 때의 결과와 견주어야만 드러남\n"
                 "  - `섞인 상태`: 함께 고른 장비들의 모드·전원·온도·풍량이 서로 다를 때만 드러남\n"
-                "- **짧고 흔한 시험으로 보이면 반려된다.** 조건 1~2개만 겹친 적용, 한 창에서 적용 두 번까지, 장비 4대까지 고르는 시험으로는 "
-                "고친 판과 아무 차이가 없어야 한다(탐색 프로그램이 이 시험을 실제로 돌려 걸러 낸다).\n"
+                "- **짧고 흔한 시험으로 보이면 반려된다.** 조건 1~2개만 겹친 적용, 한 창에서 적용 두 번까지, 장비 4대까지 고르는 시험" +
+                (", (v2) v2 기능 하나에 조건 하나(잠금·오류·보기 전용·통신 끊김·화씨·처리 중·재부팅 중·응답 없음)를 건 시험" if V2 else "") +
+                "으로는 고친 판과 아무 차이가 없어야 한다(탐색 프로그램이 이 시험을 실제로 돌려 걸러 낸다).\n"
                 "- 그래도 실제 개발자가 저지를 법한 작은 실수(1~5줄)여야 한다. 관측 절차(`observe.steps`)는 40단계까지 길어도 된다.\n"
                 "- 유형(`type`)은 유형표의 번호를 쓰고, 맞는 것이 없으면 0. Critical은 섞지 않아도 됨\n\n"
                 "## 이미 쓰인 평가용 결함(같은 것을 내지 말 것)\n\n" + "\n".join(sealed_summaries()) + "\n\n")
@@ -124,7 +169,9 @@ def author_input(part: dict) -> str:
                 "\n\n## SRS\n\n" + srs + "\n\n## 정상판 소스(일부, 이 글에서만 search를 골라야 함)\n\n```html\n" + source_excerpt() + "\n```\n")
     return ("## 이번에 낼 것\n\n"
             f"- 변형판 ID: {', '.join(part['variants'])} (변형판마다 결함 2~3개)\n"
-            f"- 묶음별 결함 수(유형표의 묶음): {json.dumps(part['groups'], ensure_ascii=False)}\n"
+            f"- 묶음별 결함 수(유형표의 묶음): {json.dumps(part['groups'], ensure_ascii=False)}\n" +
+            (f"- 기능 영역별 결함 수: {V2_AREAS[0]} {part['areas']['v2']}개, {V2_AREAS[1]} {part['areas']['v1']}개(묶음별 수와 함께 맞춤)\n"
+             if part.get("areas") else "") +
             f"- 유형표 밖 결함(type 0): {part['outside']}개\n"
             "- Critical(기능이 아예 동작하지 않음) 사례를 1~2개 섞기\n\n" +
             ("## 이미 쓰인 평가용 결함(같은 것을 내지 말 것)\n\n" + "\n".join(sealed_summaries()) + "\n\n" if part.get("avoid_sealed") else "") +
@@ -145,8 +192,8 @@ def call_author(part: dict, model: str = claude_runner.DEFAULT_MODEL) -> tuple[d
 
 # ── 관측(정상판과의 차이) ──
 def snapshot(browser, target: Path, steps: list[dict]) -> dict:
-    v = Vccs(browser, target).open()
-    toasts, errs = [], []
+    v = engine.open_vccs(browser, target)
+    toasts, errs, apis, trace = [], [], [], []
     try:
         for i, s in enumerate(steps):
             rec = v.run(s)
@@ -154,6 +201,14 @@ def snapshot(browser, target: Path, steps: list[dict]) -> dict:
                 errs.append(i)
                 continue
             toasts += [t["text"] for t in rec["toasts"]]
+            if rec.get("api"):   # v2: API 응답도 정상판과 견줌(번호·본문, 명령 번호처럼 매번 같은 값만 나옴)
+                apis.append({k: rec["api"].get(k) for k in ("status", "response")})
+            st_i = rec.get("state") or {}
+            if (st_i.get("internal") or {}).get("v2") is not None:
+                # v2(2026-12-03 전체 검수 A5): 단계마다(처리가 끝난 뒤) 장비 값·이력 수 → 중간에만 틀렸다 돌아오는 결함도 보임.
+                # 처리 끝을 기다린 뒤 읽으므로 컴퓨터 속도에 흔들리지 않음
+                trace.append([[d.get(k) for k in ("id", "status", "mode", "setTemp", "fanSpeed", "locked", "errorCode")]
+                              for d in st_i["internal"]["devices"]] + [st_i["internal"]["v2"].get("history_len")])
         st = v.read_state()
     finally:
         v.close()
@@ -164,7 +219,21 @@ def snapshot(browser, target: Path, steps: list[dict]) -> dict:
                          "selected": i["selected"], "multi": i["multi"], "gateway": i["gateway_online"], "role": i["role"], "unit": i["unit"]},
             "screen": {"cards": sc["cards"], "card_cls": sc["card_cls"], "panel_temp": sc["panel_temp"], "overview": sc["overview"],
                        "panel": {k: sc["panel"][k] for k in ("active", "temp_up_disabled", "temp_down_disabled", "mode", "fan", "lock", "power")}},
-            "toasts": toasts, "exec_errors": errs, "page_errors": len(v.page_errors)}
+            "toasts": toasts, "exec_errors": errs, "page_errors": len(v.page_errors), **_v2_snap(st, apis, trace)}
+
+
+def _v2_snap(st: dict, apis: list, trace: list | None = None) -> dict:
+    """v2 판이면 v2 부분(그룹·예약·이력·처리 중·현황판·카드 표시·API 응답)도 견줌(2026-12-02). 시각 기록(timing)은 매번 달라 뺌."""
+    v, sv = st["internal"].get("v2"), st["screen"].get("v2")
+    if not v:
+        return {}
+    keep_i = ("processing", "no_response", "rebooting", "groups", "schedules", "history_len", "history_tail", "clock", "state_filter")
+    keep_s = ("op_table", "filter_note", "visible_cards", "today_list", "schedule_list", "group_list", "selinfo", "group_tags", "badges")
+    # 명령마다 결과와 '0.3초 이상 걸렸나'(페이지 명령 기록) → '바로 반영됨' 같은 시간 결함도 보임. 걸린 시간 자체는 넣지 않음(속도에 흔들림)
+    jobs = sorted((j["id"], j["seq"], j["result"], None if j.get("done") is None else (j["done"] - j["sent"]) >= 290)
+                  for j in ((st.get("timing") or {}).get("jobs") or []))
+    return {"v2": {"internal": {k: v.get(k) for k in keep_i}, "screen": {k: sv.get(k) for k in keep_s} if sv else {}, "api": apis,
+                   "trace": trace or [], "jobs": [list(x) for x in jobs]}}
 
 
 def differs(browser, a: Path, b: Path, steps: list[dict]) -> bool:
@@ -195,7 +264,8 @@ def build_variant(browser, folder: Path, spec: dict, clean: str) -> dict:
         t = int(d.get("type") or 0)
         d["group"] = GROUP_OF.get(t, "유형표 밖")
         d["layer"] = "2층" if t in LAYER2 else ("1층" if t in GROUP_OF else "미정(사람)")
-        v = {"defect_id": d["defect_id"], "type": t, "group": d["group"], "layer": d["layer"], "severity": d.get("severity")}
+        d["area"] = area_of(clean, d)   # v1 기능 / v2 기능(합격 기준 ①을 나눠 셈, D-107)
+        v = {"defect_id": d["defect_id"], "type": t, "group": d["group"], "layer": d["layer"], "severity": d.get("severity"), "area": d["area"]}
         # 고친 판 v2로 바뀐 뒤(D-56): 옛 고친 판 기준 명세가 v2에 안 들어가면 3방향 합치기로 옮김(내용은 찍지 않음)
         from evaluation import rebase
         moved = rebase.rebase_defect(d, clean)
@@ -318,7 +388,7 @@ def main(argv=None) -> int:
     calls = []
     if a.cmd == "make":
         for n, part in enumerate(PARTS, 1):
-            out, c = call_author(part)
+            out, c = call_author(part, part.get("model", claude_runner.DEFAULT_MODEL))   # v2는 호출마다 출제 모델을 섞음
             calls += c
             if not out:
                 print(f"출제 {n}번째 호출: 결과 없음(형식 오류)")

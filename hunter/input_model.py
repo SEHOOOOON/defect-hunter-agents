@@ -1,8 +1,8 @@
-"""시험 축(입력 모델, D-54): AI가 요구사항·동작 목록에서 축과 값을 뽑고, 코드가 축 3개씩 겹치는 조합을 빠짐없이 만듭니다.
+"""시험 축(입력 모델, D-54): AI가 요구사항·동작 목록에서 축과 값을 뽑고, 코드가 축 여러 개가 겹치는 조합을 빠짐없이 만듭니다.
 
 - 어디를 시험할지(탐색 범위)는 기준이 아니므로 사람 승인 없이 씁니다(사람은 시트 1에서 보기만). 무엇이 맞는지는 규칙 카드와 사람이 정합니다.
 - 지금 축(막힘 조건 6개, 섞인 상태)은 그대로 두고 이것을 더합니다(줄어들지 않게).
-- 조합은 탐욕 방식의 3개씩 덮기(covering array)로 만듭니다. 같은 씨앗이면 같은 조합이 나옵니다.
+- 조합은 탐욕 방식의 덮기(covering array)로 만듭니다: v1 판은 축 3개씩, v2 판은 2개씩(D-119, AI 몫을 늘리려고 줄임). 같은 씨앗이면 같은 조합이 나옵니다.
 
 실행: python -m hunter.input_model make   (AI 1회 → rules/시험축.yaml)
       python -m hunter.input_model show   (AI 없음: 축·조합 수·동작 수)
@@ -101,15 +101,16 @@ def covering(model: dict, seed: int = 0, t: int = 3, max_rows: int = 400) -> lis
     return rows
 
 
-def charters(model: dict | None = None, seed: int = 0, max_actions: int = 2600) -> list[dict]:
-    """조합 줄마다 차터 하나: 준비 → 선택 → 요청 → 끼우기 → 적용 → 적용 뒤 순서로 이어 붙임."""
+def charters(model: dict | None = None, seed: int = 0, max_actions: int = 2600, t: int = 3) -> list[dict]:
+    """조합 줄마다 차터 하나: 준비 → 선택 → 요청 → 끼우기 → 적용 → 적용 뒤 순서로 이어 붙임.
+    t = 축 몇 개씩 빠짐없이 덮나(v1 3, v2 2 — 2026-12-05 사용자 결정 D-119: AI가 방향을 고르는 몫을 50% 넘게)."""
     model = clean_model(model or load() or {"factors": []})
     if not model["factors"]:
         return []
     level = {l["level_id"]: (f, l) for f in model["factors"] for l in f["levels"]}
     rnd = random.Random(50_000 + seed)
     out, used = [], 0
-    for n, row in enumerate(covering(model, seed), 1):
+    for n, row in enumerate(covering(model, seed, t=t), 1):
         parts = {ph: [] for ph in PHASES}
         names = []
         for lid in row.values():
@@ -154,13 +155,14 @@ def show() -> int:
         print("시험 축 파일 없음")
         return 1
     m = clean_model(model)
-    rows = covering(m)
-    chs = charters(model)
     for f in m["factors"]:
         print(f"  {f['factor_id']} [{f['phase']}] {f['name']}: " + " / ".join(l["name"] for l in f["levels"]))
     for d in m["dropped"]:
         print(f"  (버림) {d}")
-    print(f"3개씩 덮는 조합 {len(rows)}줄 → 차터 {len(chs)}개, 동작 {sum(len(c['steps']) for c in chs)}개")
+    for t, board in ((3, "v1 판"), (2, "v2 판(D-119)")):
+        rows = covering(m, t=t)
+        chs = charters(model, t=t)
+        print(f"{t}개씩 덮는 조합 {len(rows)}줄 → 차터 {len(chs)}개, 동작 {sum(len(c['steps']) for c in chs)}개 ({board})")
     return 0
 
 

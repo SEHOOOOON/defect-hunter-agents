@@ -249,6 +249,14 @@ def expand_family(fam: dict, rnd: random.Random, prefix: str) -> tuple[list[dict
             ch["goal"] = f"{fam.get('hypothesis', '')} ({ch['goal']})"
             chs.append(ch)
         return chs, []
+    from hunter import charters_v2
+    if t in charters_v2.TEMPLATES:  # v2 비교 틀(2026-12-01): 매개변수 그대로 count개
+        out = []
+        for k in range(count):
+            r = charters_v2.one(t, rnd, f"{prefix}-{k + 1}", params)
+            r["hypothesis"] = f"{fam.get('hypothesis', '')} — {r['hypothesis']}"
+            out.append(r)
+        return [], out
     if t not in TEMPLATES:
         return [], []
     rels = []
@@ -292,6 +300,9 @@ def _walk_step(state: dict | None, rnd: random.Random, seen, sig_fn) -> dict:
     if not multi:
         cands += [S("setup_error", dev_id=rnd.randint(1, 16), code=rnd.choice(["CH05", "CH21"])),
                   S("setup_clear_error", dev_id=rnd.randint(1, 16))]
+    if "v2" in i:  # v2 판이면 v2 동작도 후보(2026-12-01). v1 판은 후보·난수 순서가 그대로
+        from hunter import charters_v2
+        cands += charters_v2.walk_cands(state, rnd)
     sig = sig_fn(state)
     w = [1.0 / (1 + seen[(sig, c["name"])]) for c in cands]
     # 화면에 꺼져 보이는 것(통신불가 덮개가 씌워진 카드, 꺼진 온도 버튼)은 1/10만 고름(2026-11-29): 누르면 3초씩 기다려
@@ -307,13 +318,14 @@ def _walk_step(state: dict | None, rnd: random.Random, seen, sig_fn) -> dict:
         # 이때는 탐색 프로그램이 누르기 전에 '전제 조건 안 맞음'으로 넘겨(vccs._require_panel_active) 아무것도 시험하지 않고
         # 예산만 썼음(고친 판 7,000동작 두 번에서 무작위 구간의 약 23%, 'AI 호출'의 같은 구간은 2.4%). 위의 1/10과 달리 0인 것은
         # 실제로 눌러 보지 않아 '꺼져 보이는데 눌리는' 결함을 건드릴 수도 없기 때문
-        if c["name"] in PANEL_ACTIONS and pan.get("active") is False:
+        if c["name"] in PANEL_ACTIONS_V2 and pan.get("active") is False:
             w[n] = 0.0
     return rnd.choices(cands, weights=w, k=1)[0]
 
 
 # 제어 판(det-control-section)이 켜져 있어야만 누를 수 있는 동작(hunter/vccs.py의 _panel_click)
 PANEL_ACTIONS = frozenset({"set_power", "set_mode", "temp_up", "temp_down", "set_fan", "set_lock", "apply"})
+PANEL_ACTIONS_V2 = PANEL_ACTIONS | {"apply_nowait"}  # v2 판의 '기다리지 않고 적용'도 제어 판이 켜져 있어야 함(2026-12-01)
 
 
 def state_sig(state: dict | None) -> tuple:
@@ -335,6 +347,10 @@ def _state_sig(state: dict | None) -> tuple:
     # 온도가 숫자가 아니면(NaN 등) 글자로 둠(2026-11-29: 반올림에서 멈추지 않게)
     rt = lambda x: round(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else str(x)  # noqa: E731
     mixed_sel = len({(d.get("mode"), d.get("status"), d.get("fanSpeed"), rt(d.get("setTemp") or 0)) for d in sel}) > 1
-    return (i["multi"], i["unit"], i["role"], i["gateway_online"], mixed_sel, 0 if n == 0 else 1 if n == 1 else 2 if n <= 3 else 3 if n <= 6 else 4,
+    base = (i["multi"], i["unit"], i["role"], i["gateway_online"], mixed_sel, 0 if n == 0 else 1 if n == 1 else 2 if n <= 3 else 3 if n <= 6 else 4,
             any(d.get("locked") for d in sel), any(d.get("errorCode") for d in sel), i["pending"].get("mode") in ("FAN", "DRY"),
             isinstance(t, (int, float)) and (t <= 17 or t >= 29))
+    if "v2" in i:  # v2 판: 그룹·예약 수, 처리 중·재부팅·응답 없음, 필터(2026-12-01)
+        from hunter import charters_v2
+        base += charters_v2.walk_sig(state)
+    return base

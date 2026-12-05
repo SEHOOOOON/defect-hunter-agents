@@ -47,7 +47,70 @@ def describe(step: dict) -> str:
         "setup_clear_error": lambda: f"(시험 도구) 장비 {a.get('dev_id')}번의 오류를 해제한다",
         "setup_gateway": lambda: f"(시험 도구) 게이트웨이를 {'복구' if a.get('online') else '끊는다'}",
         "setup_role": lambda: f"(시험 도구) 권한을 {a.get('role')}로 바꾼다",
+        **V2_DESCRIBE(a),
     }.get(n, lambda: f"{n} {a}")()
+
+
+DAYS = "일월화수목금토"
+FIELD_KO = {"status": "전원", "mode": "모드", "setTemp": "설정 온도", "fanSpeed": "풍량", "locked": "잠금"}
+
+
+def set_text(st: dict) -> str:
+    """{'status': 'OPERATION', 'fanSpeed': 'HIGH'} → '전원 켜기 · 풍량 강풍'"""
+    out = []
+    for k, v in (st or {}).items():
+        if k == "status":
+            out.append("전원 " + ("켜기" if v == "OPERATION" else "끄기" if v == "STOP" else str(v)))
+        elif k == "mode":
+            out.append("모드 " + MODES.get(v, str(v)))
+        elif k == "fanSpeed":
+            out.append("풍량 " + FANS.get(v, str(v)))
+        elif k == "locked":
+            out.append("잠금" if v is True else "잠금 해제" if v is False else f"잠금 {v}")
+        elif k == "setTemp":
+            out.append(f"설정 온도 {v}")
+        else:
+            out.append(f"{FIELD_KO.get(k, k)} {v}")
+    return " · ".join(out) or "(바꿀 값 없음)"
+
+
+def _target_text(t: str, ids) -> str:
+    if t == "ALL":
+        return "전체"
+    if t == "DEV":
+        return "장비 " + ", ".join(str(i) for i in ids or []) + "번"
+    if t == "NG":
+        return "그룹 밖 장비"
+    return f"그룹 '{t[2:]}'" if t.startswith("G:") else str(t)
+
+
+def V2_DESCRIBE(a: dict) -> dict:
+    """v2 동작의 쉬운 문장(2026-12-02, 이슈 확인표를 혼자 보고 판정할 수 있게)."""
+    st = {"run": "운전", "stop": "정지", "off": "통신 불가", "err": "에러"}
+    who = (f" (권한 {a.get('role')})" if a.get("role") else "")
+    return {
+        "apply_nowait": lambda: "'적용' 버튼을 누르고 처리가 끝나기 전에 다음 동작을 한다",
+        "group_create": lambda: f"그룹 '{a.get('name')}'을 장비 {', '.join(str(i) for i in a.get('dev_ids') or []) or '없이'}로 만든다",
+        "group_delete": lambda: f"그룹 '{a.get('name')}'을 지운다",
+        "pick_state": lambda: f"현황판에서 {_target_text(a.get('key', ''), [])}의 '{st.get(a.get('state'), a.get('state'))}' 칸을 눌러 장비를 고른다",
+        "quick_power": lambda: f"현황판에서 {_target_text(a.get('key', ''), [])}을 바로 {'켠다' if a.get('on') else '끈다'}",
+        "building_off": lambda: "현황판에서 '건물 전체 끄기'를 두 번 눌러 확인한다",
+        "state_filter": lambda: f"상태 필터를 '{a.get('value') or '전체'}'로 고른다",
+        "schedule_create": lambda: (f"예약 '{a.get('name')}'을 만든다: {'·'.join(DAYS[d] for d in a.get('days') or [])}요일 {a.get('time_')}, "
+                                    f"대상 {_target_text(a.get('target', ''), a.get('dev_ids'))}, {set_text(a.get('set_'))}"),
+        "schedule_toggle": lambda: f"예약 {a.get('no')}번을 켜거나 끈다",
+        "schedule_delete": lambda: f"예약 {a.get('no')}번을 지운다",
+        "hist_filter": lambda: f"이력을 종류 '{a.get('type_') or '전체'}', 장비 '{a.get('device') or '전체'}'로 거른다",
+        "api": lambda: f"API {a.get('method')} {a.get('path')}{(' ' + str(a.get('body'))) if a.get('body') is not None else ''}{who}",
+        "local_temp": lambda: f"(현장 사건) 장비 {a.get('dev_id')}번 현장 리모컨으로 설정 온도 {int(a.get('delta', 0)):+d}",
+        "local_power": lambda: f"(현장 사건) 장비 {a.get('dev_id')}번 현장 리모컨으로 {'켠다' if a.get('on') else '끈다'}",
+        "room_temp": lambda: f"(현장 사건) 장비 {a.get('dev_id')}번 실내 온도가 {int(a.get('delta', 0)):+d}°C 바뀐다",
+        "reboot": lambda: f"(현장 사건) 장비 {a.get('dev_id')}번이 재부팅한다(약 2초)",
+        "set_fail": lambda: f"(현장 사건) 장비 {a.get('dev_id')}번이 명령에 {'응답하지 않게 된다' if a.get('on') else '다시 응답한다'}",
+        "clock_advance": lambda: f"(시계) 시각을 {a.get('minutes')}분 앞으로 돌린다",
+        "clock_set": lambda: f"(시계) {DAYS[int(a.get('day', 0)) % 7]}요일 {a.get('time_')}로 맞춘다",
+        "wait": lambda: f"{int(a.get('ms', 0)) / 1000:.1f}초 기다린다",
+    }
 
 
 def compress(steps: list[dict]) -> list[str]:

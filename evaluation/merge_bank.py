@@ -35,7 +35,7 @@ from hunter import oracle  # noqa: E402
 from hunter.claude_runner import DEFAULT_MODEL  # noqa: E402
 from hunter.explore import validate_charter  # noqa: E402
 from hunter.semantic import template  # noqa: E402
-from hunter.vccs import Vccs  # noqa: E402
+from hunter import engine  # noqa: E402
 
 # (종류, 봉인 폴더 접두사, 사본 이름 접두사, 사본 상한). 상한: 사용자가 받아들인 사본 수(3~4장)를 넘지 않게
 GROUPS = [("보통", "EV", "MN", 3), ("어려움", "HV", "MH", 2)]
@@ -57,14 +57,14 @@ def _w(path: Path, text: str) -> Path:
 
 def _keys(browser, board: Path, steps: list[dict], rules: list[dict]) -> list[set]:
     """관측 절차의 단계마다 (위반 모양들 ∪ 안내 문구 틀들)."""
-    v = Vccs(browser, board).open()
-    ctx, out = oracle.Ctx(), []
+    v = engine.open_vccs(browser, board)
+    ctx, out = engine.new_ctx(board), []
     try:
         for s in steps:
             rec = v.run(s)
             ks = set()
             if rec["ok"]:
-                viol, _, _ = oracle.evaluate(rules, rec, ctx, [])
+                viol, _, _ = engine.evaluate(rules, rec, ctx, [])
                 ks |= {("위반", x["rule_id"], x["field"], x["device"] is None, s["name"]) for x in viol}
                 ks |= {("문구", template(t["text"])) for t in rec.get("toasts") or []}
             out.append(ks)

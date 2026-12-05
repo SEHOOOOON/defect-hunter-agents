@@ -46,9 +46,25 @@ def cli_version() -> str:
     return out.stdout.strip()
 
 
+BILLING_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK",
+               "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "AWS_BEARER_TOKEN_BEDROCK")
+
+
+def preflight() -> str | None:
+    """'AI 호출' 실행 시작 전 확인(사용량을 쓰지 않음): AI 실행 파일이 있고 버전을 답하는지. 문제면 이유 글, 괜찮으면 None.
+    2026-12-05(전체 점검 A7): 예전엔 공통 앞부분 약 3,000동작을 다 돈 뒤 첫 AI 호출에서야 알았음."""
+    try:
+        v = cli_version()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"AI 실행 파일을 부르지 못함({type(e).__name__}: {str(e)[:120]})"
+    return None if v else "AI 실행 파일이 버전을 답하지 않음"
+
+
 def _child_env() -> dict:
     env = dict(os.environ)
-    env.pop("ANTHROPIC_API_KEY", None)
+    # 구독(로그인) 말고 다른 곳으로 청구될 수 있는 변수는 모두 지움(2026-12-05 전체 점검 A6: 예전엔 API 키 하나만)
+    for k in BILLING_ENV:
+        env.pop(k, None)
     env["DISABLE_AUTOUPDATER"] = "1"
     return env
 

@@ -11,6 +11,7 @@ import re
 APPLY_RULES = ["R-NOTIFY-001-2", "R-BATCH-001-2", "R-NOTIFY-001-3"]
 LABEL_RULES = ["R-STATE-001-2", "R-POWER-001-2"]
 TEXT_RULES = ["R-GEN-002"]
+V2_NOTICE_RULES = ["R-CMD-002-4", "R-CMD-003-4", "R-SCH-009-2", "R-LOCAL-003-2"]   # v2 안내의 뜻(2026-12-02)
 MODE_WORD = r"(냉방|난방|송풍|제습|자동)"
 
 
@@ -42,6 +43,23 @@ def group_apply(observations: list[dict], per_group: int = 3) -> list[dict]:
                                "안 바뀐 장비": o["unchanged"], "요청한 필드(장비별)": o.get("requested", {}),
                                "일부만 반영된 장비": o.get("partial", []), "전혀 반영 안 된 장비": o.get("none_applied", []),
                                "잠긴 대상": o["locked"], "오류 대상": o["error"]})
+    return list(groups.values())
+
+
+def group_v2(observations: list[dict], per_group: int = 3) -> list[dict]:
+    """v2 안내 관찰을 문구 틀(숫자를 N으로)과 동작으로 묶음."""
+    groups: dict[tuple, dict] = {}
+    for o in observations:
+        if o.get("type") != "v2_notice":
+            continue
+        # 예약 이름·장비 목록 길이는 뜻과 상관없어 하나로 봄(묶음 수·판정관 입력을 줄임). 묶음 안 관찰 예에는 원래 글이 그대로 남음
+        tpl = re.sub(r"IDU-N(, IDU-N)+", "IDU-N…", re.sub(r"'[^']*'", "'이름'", template(o["notice"])))
+        key = (tpl, o["action"])
+        g = groups.setdefault(key, {"kind": "v2_notice", "template": tpl, "items": [], "count": 0})
+        g["count"] += 1
+        if len(g["items"]) < per_group:
+            g["items"].append({"evidence_id": o["step"], "안내": o["notice"], "같은 단계의 다른 안내": [t for t in o["toasts"] if t != o["notice"]],
+                               "상황": o["context"]})
     return list(groups.values())
 
 
@@ -83,6 +101,9 @@ def candidates(observations: list[dict], step_records: list[dict], run_id: str) 
     for g in group_apply(observations):
         out.append({"candidate_id": f"S-{run_id}-{len(out) + 1:03d}", "rules": APPLY_RULES, **g,
                     "evidence_ids": [x["evidence_id"] for x in g["items"]]})
+    for g in group_v2(observations):
+        out.append({"candidate_id": f"S-{run_id}-{len(out) + 1:03d}", "rules": V2_NOTICE_RULES, **g,
+                    "evidence_ids": [x["evidence_id"] for x in g["items"]]})
     labels = label_observations(step_records)
     if labels:
         out.append({"candidate_id": f"S-{run_id}-{len(out) + 1:03d}", "rules": LABEL_RULES, "kind": "labels",
@@ -101,11 +122,13 @@ def judge_input(cands: list[dict], rule_by_id: dict, answers: list[dict], known:
     for rid in used:
         r = rule_by_id.get(rid)
         if r:
-            q = r["params"].get("question") or r["params"].get("rule") or r["params"].get("condition")
+            q = (r["params"].get("question") or r["params"].get("rule") or r["params"].get("condition")
+                 or r["params"].get("meaning"))   # v2 의미 카드는 '뜻' 칸(2026-12-03 전체 검수 A3: 'None'이 나갔음)
             L.append(f"- {rid} ({r['source']}, {r['layer']}): {q}")
     L += ["", "## 사용자가 정한 해석", ""]
     for a in answers:
-        if a["q"] in ("Q3", "Q6", "Q7", "Q9", "Q10", "Q17", "Q18", "Q19", "Q20", "Q24", "Q25"):  # 안내 문구에 관한 해석
+        v2_notice = str(a["q"]).startswith("v2-") and re.search(r"안내|알림|뜻|문구|셈", f"{a.get('about', '')} {a.get('answer', '')}")
+        if a["q"] in ("Q3", "Q6", "Q7", "Q9", "Q10", "Q17", "Q18", "Q19", "Q20", "Q24", "Q25") or v2_notice:  # 안내 문구에 관한 해석(v2는 안내·알림 관련만)
             L.append(f"- {a['q']} {a['about']}: {a['answer']}")
     if known:
         L += ["", "## 이미 결함으로 정한 것(알려진 결함, 고친 판에 남겨 둠)", ""] + [f"- {k['id']}: {k['what']}" for k in known]
@@ -135,6 +158,11 @@ def check_citations(judgments: list[dict], cands: list[dict], known_ids: set | N
         elif j.get("known_id") and j["known_id"] not in (known_ids or set()):
             why = f"없는 알려진 결함 ID {j['known_id']}"
         seen.add(j["candidate_id"])
+        if not why and j.get("quote"):   # 2026-12-02: 뜻이 틀린 조각은 관찰한 안내에 글자 그대로 있어야 씀
+            texts = " / ".join(str(x.get("안내") or x.get("text") or "") for x in (c.get("items") or []))
+            if j["quote"] not in texts and texts:
+                j = {**j, "quote_dropped": j["quote"]}
+                j.pop("quote")
         (bad if why else ok).append({**j, **({"dropped": why} if why else {})})
     missing = [cid for cid in by_id if cid not in seen]
     bad += [{"candidate_id": cid, "dropped": "판정 없음"} for cid in missing]

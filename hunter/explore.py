@@ -15,8 +15,8 @@ from pathlib import Path
 
 from playwright.sync_api import Browser
 
-from hunter import oracle
-from hunter.vccs import ACTIONS, Vccs
+from hunter import charters_v2, engine, oracle
+from hunter.vccs_v2 import ACTIONS_V2 as ACTIONS  # v1 동작 + v2 동작(판에 없는 동작은 실행 때 실행 오류로 걸러짐)
 
 BASELINE = Path(__file__).resolve().parents[1] / "docs" / "계약" / "조작요소_기준.json"
 REQ_NAME = {"status": "전원", "mode": "모드", "setTemp": "온도", "fanSpeed": "풍량", "locked": "잠금"}
@@ -56,6 +56,12 @@ def validate_charter(ch: dict) -> tuple[list[dict], list[str]]:
             dropped.append(f"목록 밖 동작: {s.get('name')}")
             continue
         args = s.get("args", {}) or {}
+        if s["name"] in charters_v2.CHECK:  # v2 동작은 인자 모양이 달라 따로 검사(2026-12-01)
+            if charters_v2.check_args(s["name"], args):
+                keep.append({"name": s["name"], **({"args": args} if args else {})})
+            else:
+                dropped.append(f"인자 값이 목록 밖: {s.get('name')} {str(args)[:80]}")
+            continue
         if set(args) != set(spec["args"]):
             dropped.append(f"인자 이름이 맞지 않음: {s.get('name')} {sorted(args)}")
             continue
@@ -112,12 +118,16 @@ def cells_of(rec: dict) -> list[str]:
             out.append("온도 범위 끝")
     elif name == "select_card" and b["multi"] and args.get("dev_id") in b["selected"]:
         out.append("복수 선택 해제")
+    if "v2" in b:  # v2 판: 'v2 기능 × 조건' 칸도 셈(2026-12-01)
+        out += charters_v2.cells_of(rec)
     return out
 
 
 def hint_of(rec: dict) -> str | None:
     """단서(후보 아님): 사용자 동작이 눌렸는데 화면도 내부도 바뀌지 않음(무반응)."""
-    if not rec.get("ok") or rec.get("kind") != "user" or rec["action"]["name"] in ("refresh", "apply"):
+    # v2: 읽기만 하는 동작·이미 다 꺼진 건물 끄기·기다리지 않는 적용은 원래 바뀌지 않을 수 있어 단서에서 뺌(2026-12-01)
+    if not rec.get("ok") or rec.get("kind") != "user" or rec["action"]["name"] in ("refresh", "apply", "apply_nowait", "api", "hist_filter",
+                                                                                   "building_off", "state_filter"):
         return None
     b, a = rec["before"], rec["state"]
     if expected_noop(rec):
@@ -207,7 +217,7 @@ class Explorer:
         if self.stopped:
             return {"state": None, "toasts": [], "ids": [], "steps": [], "complete": False}
         try:
-            v = Vccs(self.browser, self.target).open()
+            v = engine.open_vccs(self.browser, self.target)
         except Exception as e:  # noqa: BLE001 — 첫 화면부터 안 뜨는 판(2026-11-29): 멈추지 않고 단서로 남김
             self.hints[f"판을 열 수 없음: {type(e).__name__}: {str(e).splitlines()[0][:100]}"] += 1
             self.exec_errors.append({"step": None, "action": {"name": "(창 열기)"}, "error": str(e)[:200]})
@@ -221,8 +231,12 @@ class Explorer:
         last, toasts, had_error = None, [], False
         if not self.inventory:
             self.inventory = v.page.evaluate(INVENTORY_JS)
-        ctx = oracle.Ctx()
+        ctx = engine.new_ctx(self.target)
         done, ids, prev = [], [], set()
+        # 결함 후보·의미 관찰에 붙이는 절차는 실제로 눌린 동작만(2026-12-05 전체 점검 A1): 눌러지지 않은 동작(실행 오류)은 화면을 바꾸지
+        # 않았는데, 절차에 남으면 다시 해 보기가 그 동작에서 멈춰 후보가 '실행 오류(버림)'으로 통째로 버려졌음(원본 판 실행에서 9개,
+        # 빼고 다시 돌리니 9개 모두 2번 중 2번 재현). 규칙 밖 탐색관 쪽(loop._charter_prefixes)은 이미 이렇게 함
+        ok_steps, ok_ids = [], []
         new_cells = 0
         seq = iter(steps)
         try:
@@ -251,6 +265,8 @@ class Explorer:
                     had_error = True
                     self.exec_errors.append({"step": sid, "action": s, "error": rec["error"]})
                     continue
+                ok_steps.append(s)
+                ok_ids.append(sid)
                 for c in cells_of(rec):
                     new_cells += self.cells[c] == 0
                     self.cells[c] += 1
@@ -260,7 +276,7 @@ class Explorer:
                 if rec.get("page_errors") and rec.get("kind") == "setup":
                     self.hints[f"준비 동작 중 페이지 오류: {s['name']} → {rec['page_errors'][0][:120]}"] += 1
                 try:
-                    viol, self.unsupported, obs = oracle.evaluate(self.rules, rec, ctx, self.holds)
+                    viol, self.unsupported, obs = engine.evaluate(self.rules, rec, ctx, self.holds)
                 except Exception as e:  # 검사 코드가 예상 못 한 상태를 만나도 탐색을 멈추지 않음(단서로 남김, 2026-11-29)
                     self.hints[f"감지기 오류(단서): {type(e).__name__}: {str(e)[:80]}"] += 1
                     viol, obs = [], []
@@ -268,7 +284,7 @@ class Explorer:
                     self.hints[f"감지기 일부 멈춤(단서): {err[:100]}"] += 1
                 ctx.errors.clear()
                 for o in obs:
-                    self.observations.append({**o, "charter_id": ch.get("charter_id"), "steps": list(done), "step_ids": list(ids)})
+                    self.observations.append({**o, "charter_id": ch.get("charter_id"), "steps": list(ok_steps), "step_ids": list(ok_ids)})
                 now = set()
                 for x in viol:
                     k = (x["rule_id"], x["device"], x["field"], str(x["actual"]))
@@ -281,7 +297,7 @@ class Explorer:
                     key = (x["rule_id"], x["field"], x["device"] is None, s["name"])
                     self.occurrences[key] += 1
                     if key not in self.candidates:
-                        self.candidates[key] = {"violation": x, "steps": list(done), "step_ids": list(ids),
+                        self.candidates[key] = {"violation": x, "steps": list(ok_steps), "step_ids": list(ok_ids),
                                                 "charter_id": ch.get("charter_id")}
                 prev = now
                 if rec.get("broken"):  # 화면 스크립트가 깨진 창: 위반(페이지 오류)은 위에서 남겼고, 이 차터는 끝냄(2026-11-29)
@@ -324,15 +340,20 @@ class Explorer:
                 self.relations.append({**base, "result": "어긋남" if broken else "맞음", "diffs": diffs,
                                        "evidence": [ra["ids"][-1], rb["ids"][-1]]})
 
+    def all_cells(self) -> list[str]:
+        """조건 조합 표의 칸 전체. v2 판이면 'v2 기능 × 조건' 144칸을 더함(2026-12-01)."""
+        return ALL_CELLS + (charters_v2.CELLS if engine.is_v2(str(self.target)) else [])
+
     def coverage(self) -> dict:
-        filled = [c for c in ALL_CELLS if self.cells[c]]
+        ALL = self.all_cells()
+        filled = [c for c in ALL if self.cells[c]]
         unlisted = [x["d"] for x in self.inventory if not x["covered"]]
         known = set(json.loads(BASELINE.read_text(encoding="utf-8"))["known_unlisted"]) if BASELINE.exists() else set()
-        reach = [c for c in ALL_CELLS if c not in UNREACHABLE]
-        return {"cells_total": len(ALL_CELLS), "cells_filled": len(filled),
+        reach = [c for c in ALL if c not in UNREACHABLE]
+        return {"cells_total": len(ALL), "cells_filled": len(filled),
                 "reachable_total": len(reach), "reachable_filled": sum(1 for c in reach if self.cells[c]),
                 "unreachable_note": "끊김 조건 칸 36개는 게이트웨이가 끊긴 동안 패널이 비활성이라 화면으로 적용할 수 없음(SRS 차단 방식)",
-                "empty_cells": [c for c in ALL_CELLS if not self.cells[c]],
+                "empty_cells": [c for c in ALL if not self.cells[c]],
                 "cell_counts": {c: self.cells[c] for c in filled},
                 "visible_controls": len(self.inventory), "covered_controls": len(self.inventory) - len(unlisted),
                 "unlisted_controls": unlisted, "unlisted_new": [u for u in unlisted if u not in known]}

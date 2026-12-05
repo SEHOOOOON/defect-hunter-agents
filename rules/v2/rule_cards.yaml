@@ -1,0 +1,1989 @@
+# 규칙 카드 v2(2026-12-01 사용자 승인, D-103). v2에서 새로 생기거나 넓어진 부분 145개.
+# v1 카드 70개(rules/rule_cards.yaml)는 그대로 이어 씀. 근거: docs/v2/02_PRODUCT_SRS_v2.md 0.4판, 사용자 답 rules/v2/답변.yaml(39개).
+# 바꾸려면 사람 승인과 기록이 필요(AGENTS.md 2절).
+# 2026-12-05 사용자 결정(D-120)으로 4개 더함(R-CMD-002-8·R-CMD-004-3·R-SCH-011-1·2 → 149개), 카드 6개의 뜻을 좁히거나 넓힘(note에 '12-05 사용자 결정').
+- id: R-CMD-001-1
+  source: REQ-CMD-001
+  template: delayed_apply
+  params:
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    min_ms: 300
+    max_ms: 1700
+    marker: 처리 중
+    when: 적용(화면·일괄·API) 직후부터 장비별 완료까지
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 적용 직후에는 허용 장비가 processing 목록에 들고, 카드 값은 적용 전 그대로이며 '처리 중' 배지가 보여야 함. 1.5초 + 여유 0.2초 안에 요청값으로 바뀌고 배지가 사라져야 함. 0.3초보다
+    일찍 바뀌어도 위반.
+  origin: SRS v2
+- id: R-CMD-001-2
+  source: REQ-CMD-001, 8절 정상 동작 1
+  template: screen_equals_internal
+  params:
+    screen:
+    - panel_note
+    - cards
+    internal: processing
+    when: 적용 직후 처리 중인 동안
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 적용 단추 위 알림(panel_note)에 나온 장비 이름과 카드 '처리 중' 배지가 붙은 장비가 processing 목록과 같아야 함.
+  origin: SRS v2
+- id: R-CMD-002-1
+  source: REQ-CMD-002 (답 1·2차 답 1)
+  template: blocked_unchanged
+  params:
+    targets: 적용 시점에 processing에 든 장비
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 처리 중인 장비는 이번 적용에서 빠지므로, 앞서 보낸 명령의 결과 말고는 이번 요청값으로 바뀌면 안 됨.
+  origin: 사용자 결정
+- id: R-CMD-002-2
+  source: REQ-CMD-002
+  template: request_applied
+  params:
+    targets: 선택 장비 중 처리 중이 아닌 허용 장비
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 처리 중 장비가 섞여 있어도 나머지 허용 장비는 적용되어야 함.
+  origin: SRS v2
+- id: R-CMD-002-3
+  source: REQ-CMD-002 (2차 답 1)
+  template: screen_equals_internal
+  params:
+    screen: toast
+    must_contain: 적용에서 뺀 처리 중 장비의 name 전부
+    internal: processing ∩ selected(적용 시점)
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 안내에 뺀 장비 이름이 하나라도 빠지면 위반. 문장 뜻은 R-CMD-002-4.
+  origin: 사용자 결정
+- id: R-CMD-002-4
+  source: REQ-CMD-002 (2차 답 1), 14-1절
+  template: semantic
+  params:
+    screen: toast
+    meaning: 처리 중인 장비를 이번 적용에서 뺐다는 뜻(모두 처리 중이면 적용하지 않았다는 뜻)
+  check: ai
+  layer: 2층
+  approval: 승인
+  note: 문구가 그대로일 필요는 없음. 전부 적용된 것처럼 말하면 위반.
+  origin: 사용자 결정
+- id: R-CMD-002-5
+  source: REQ-CMD-002
+  template: history_logged
+  params:
+    event: 처리 중 장비를 적용에서 뺌
+    type: 제어
+    device: 뺀 장비
+    must_include: 처리 중이라 적용에서 뺌(재부팅 중 장비는 '재부팅 중이라', 12-05 사용자 결정)
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-CMD-002-6
+  source: REQ-CMD-002
+  template: blocked_unchanged
+  params:
+    condition: 선택한 장비가 모두 processing에 듦
+    targets: 선택 장비 전부
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 이번 적용으로는 값 변화가 없어야 하고 안내가 나와야 함.
+  origin: SRS v2
+- id: R-CMD-002-7
+  source: REQ-CMD-002, 13절 오류 이름표
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}
+    condition: id가 processing에 듦
+    status: 409
+    error_code: BUSY
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-CMD-003-1
+  source: REQ-CMD-003
+  template: blocked_unchanged
+  params:
+    targets: 명령을 보냈지만 응답하지 않은 장비(no_response)
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-CMD-003-2
+  source: REQ-CMD-003
+  template: request_applied
+  params:
+    targets: 명령을 보냈고 응답한 장비
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 응답 없는 장비가 섞여 있어도 응답한 장비는 모두 바뀌어야 함.
+  origin: SRS v2
+- id: R-CMD-003-3
+  source: REQ-CMD-003 (답 2), 14-1절 숫자 안내
+  template: count_equals
+  params:
+    screen: toast
+    count: N = 실제로 명령을 보낸 장비 수(권한·잠김·오류로 막힌 장비와 처리 중이라 뺀 장비 제외), M = 응답하지 않은 장비 수, 괄호 안 이름 = 응답하지 않은 장비 name 전부
+  check: code
+  layer: 1층
+  approval: 승인
+  note: '''N대 중 M대가 응답하지 않아 적용되지 않았습니다(이름)''의 숫자와 이름만 코드로 봄.'
+  origin: 사용자 결정
+- id: R-CMD-003-4
+  source: REQ-CMD-003, 14-1절
+  template: semantic
+  params:
+    screen: toast
+    meaning: 일부 장비가 응답하지 않아 그 장비에는 적용되지 않았다는 뜻
+  check: ai
+  layer: 2층
+  approval: 승인
+  note: 전체 성공처럼 안내하면 위반.
+  origin: SRS v2
+- id: R-CMD-004-1
+  source: REQ-CMD-004
+  template: screen_equals_internal
+  params:
+    screen: cards의 '응답 없음' 배지가 붙은 장비
+    internal: no_response
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-CMD-004-2
+  source: REQ-CMD-004, 8절 정상 동작 4 (3차 답)
+  template: request_applied
+  params:
+    action: 응답 없음 장비에 다음 명령이 성공하거나, 그 장비의 재부팅이 끝나거나, 시험 도구로 '정상으로' 돌림
+    fields:
+    - no_response
+    expect: 그 장비가 no_response에서 바로 빠지고 카드의 '응답 없음' 배지가 사라짐
+  check: code
+  layer: 1층
+  approval: 승인
+  note: '3차 답 2: ''정상으로'' 돌리면 바로 사라짐.'
+  origin: 사용자 결정
+- id: R-CMD-005-1
+  source: REQ-CMD-005
+  template: blocked_unchanged
+  params:
+    when: 명령을 보낸 뒤 처리 중인 동안 그 장비에 고장 넣기
+    targets: 명령 도착 시 ERROR인 장비
+    fields:
+    - status
+    - errorCode
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 명령이 도착해도 status는 ERROR, errorCode도 그대로이고 요청값이 반영되면 안 됨.
+  origin: SRS v2
+- id: R-CMD-005-2
+  source: REQ-CMD-005
+  template: history_logged
+  params:
+    event: 명령 도착 시 장비가 오류 상태라 받지 않음
+    type: 제어
+    device: 그 장비
+    must_include: 오류 상태라 적용되지 않음
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-CMD-006-1
+  source: REQ-CMD-006
+  template: blocked_unchanged
+  params:
+    condition: gateway_online == false 인 동안 명령(화면·일괄·API)
+    targets: 모든 대상 장비
+    fields:
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 값 변화가 없고 실패 안내가 나와야 함. 운전 상태(OFFLINE)는 v1 R-GATEWAY-001 규칙을 따름.
+  origin: SRS v2
+- id: R-CMD-006-2
+  source: REQ-CMD-006 (답 14·2차 답 2)
+  template: blocked_unchanged
+  params:
+    when: 처리 도중 통신 끊기
+    targets: 아직 반영되지 않은 장비
+    fields:
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    keep_applied: 이미 반영된 장비의 mode·setTemp·fanSpeed·locked는 반영된 값 그대로
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 남은 장비는 실패(값 그대로). 이미 반영된 장비 설정값이 되돌아가도 위반. 끊기면 모두 OFFLINE, 복구되면 STOP(오류 장비는 ERROR).
+  origin: 사용자 결정
+- id: R-CMD-006-3
+  source: REQ-CMD-006 (2차 답 2), REQ-API-003
+  template: api_equals_screen
+  params:
+    api: GET /api/commands/{id}
+    fields:
+    - command.status
+    - result
+    expect: '처리 도중 통신이 끊긴 명령: 반영된 장비가 1대 이상이면 PARTIAL, 하나도 없으면 FAILED'
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-GRP-001-1
+  source: REQ-GRP-001 (D-92)
+  template: exclusive
+  params:
+    what: 그룹
+    field: group
+    internal: groups[].ids
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 한 장비 id가 두 그룹의 ids에 함께 있으면 위반. 장비의 group 값과 groups가 서로 맞아야 함.
+  origin: 사용자 결정
+- id: R-GRP-001-2
+  source: REQ-GRP-001, 9절 예외 처리
+  template: blocked_unchanged
+  params:
+    action: 다른 그룹에 이미 든 장비를 넣어 그룹 만들기
+    fields:
+    - groups
+    - group
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 그룹이 만들어지지 않고 기존 그룹도 그대로여야 함.
+  origin: SRS v2
+- id: R-GRP-001-3
+  source: 9절 예외 처리
+  template: screen_equals_internal
+  params:
+    screen: toast
+    must_contain: 겹친 장비의 name과 그 장비가 든 그룹 이름
+  check: code
+  layer: 1층
+  approval: 승인
+  note: '''어느 장비가 어느 그룹에 있는지'' 안내를 이름이 들어 있는지로 봄.'
+  origin: SRS v2
+- id: R-GRP-001-4
+  source: REQ-GRP-001, 13절 오류 이름표
+  template: api_status
+  params:
+    request: POST /api/groups 또는 PUT /api/groups/{name}
+    condition: body의 장비 중 다른 그룹에 든 장비가 있음
+    status: 409
+    error_code: IN_OTHER_GROUP
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-001-5
+  source: REQ-GRP-001, 부록 REQ-ENV-001
+  template: screen_equals_internal
+  params:
+    screen: cards의 그룹 이름
+    internal: group
+  check: code
+  layer: 1층
+  approval: 승인
+  note: group이 null인 장비 카드에는 그룹 이름이 없어야 함.
+  origin: P1(SRS v1 이어받음)
+- id: R-GRP-002-1
+  source: REQ-GRP-002, 9절 정상 동작 1
+  template: request_applied
+  params:
+    action: 그룹 만들기(맞는 입력)
+    fields:
+    - groups
+    - group
+    expect: 이름(앞뒤 빈칸 지움)과 체크한 장비(체크가 없으면 selected)로 그룹이 하나 생김
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-002-2
+  source: REQ-GRP-002 (답 5), 9절 예외 처리
+  template: blocked_unchanged
+  params:
+    action: 그룹 만들기
+    condition:
+    - 앞뒤 빈칸을 지운 이름이 비었음
+    - 앞뒤 빈칸을 지운 이름이 12자 초과
+    - 앞뒤 빈칸을 지운 이름이 이미 있는 그룹 이름과 같음(' 회의실 ' = '회의실')
+    - 체크한 장비도 선택한 장비도 없음
+    fields:
+    - groups
+    - group
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-GRP-002-3
+  source: REQ-GRP-002
+  template: screen_equals_internal
+  params:
+    screen: group_list(그룹마다 장비 이름·대수)
+    internal: groups
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 대수는 ids 수, 장비 이름은 ids에 해당하는 name.
+  origin: SRS v2
+- id: R-GRP-002-4
+  source: REQ-GRP-002, 13절 오류 이름표
+  template: api_status
+  params:
+    request: POST /api/groups
+    condition: 이름이 비었거나 12자 초과(앞뒤 빈칸 지운 뒤) 또는 장비 없음 또는 없는 장비
+    status: 400
+    error_code: BAD_REQUEST
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-002-5
+  source: REQ-GRP-002, 13절 오류 이름표
+  template: api_status
+  params:
+    request: POST /api/groups
+    condition: 앞뒤 빈칸을 지운 이름이 이미 있는 그룹과 같음
+    status: 409
+    error_code: DUPLICATE
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-003-1
+  source: REQ-GRP-003 (답 4)
+  template: blocked_unchanged
+  params:
+    action: 그룹 지우기
+    condition: enabled == true인 예약의 target이 이 그룹
+    fields:
+    - groups
+    - group
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-GRP-003-2
+  source: REQ-GRP-003
+  template: api_status
+  params:
+    request: DELETE /api/groups/{name}
+    condition: 켜진 예약이 이 그룹을 대상으로 씀
+    status: 409
+    error_code: IN_USE
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-003-3
+  source: REQ-GRP-003 (답 4)
+  template: request_applied
+  params:
+    action: 꺼 둔 예약에만 쓰이는 그룹 지우기
+    fields:
+    - groups
+    - group
+    expect: 그룹이 지워지고 그 장비들의 group이 null
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-GRP-003-4
+  source: REQ-GRP-003 (2차 답 3)
+  template: schedule_effect
+  params:
+    when: 지워진 그룹을 대상으로 하는 예약의 시각이 지남
+    targets: 없음
+    fields: 없음
+    expect: 예약이 꺼져 있는 동안은 그 예약에 관한 이력이 하나도 없음, 다시 켠 뒤 시각이 지나면 이력에 '실행할 장비 없음'
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 다시 켜는 일(enabled true)은 허용되어야 함.
+  origin: 사용자 결정
+- id: R-GRP-004-1
+  source: REQ-GRP-004
+  template: request_applied
+  params:
+    action: group_list의 그룹 또는 op_table의 칸 누르기
+    fields:
+    - selected
+    expect: selected = 그 그룹(또는 그 칸에 세어진) 장비 집합과 정확히 같음
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 전에 선택된 장비가 남거나 빠진 장비가 있으면 위반. 카드 강조도 v1 R-SELECT-001-1로 함께 봄.
+  origin: SRS v2
+- id: R-GRP-005-1
+  source: REQ-GRP-005
+  template: request_applied
+  params:
+    action: 그룹 일괄 켜기·끄기
+    targets: 그룹 장비 중 허용·처리 중 아님·응답한 장비
+    fields:
+    - status
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-005-2
+  source: REQ-GRP-005
+  template: blocked_unchanged
+  params:
+    action: 그룹 일괄 켜기·끄기
+    targets: VIEWER일 때 전부, 잠긴·오류·처리 중·응답 없음 장비, 통신이 끊긴 동안 전부
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    - errorCode
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-005-3
+  source: REQ-GRP-005, REQ-CMD-001
+  template: delayed_apply
+  params:
+    fields:
+    - status
+    min_ms: 300
+    max_ms: 1700
+    marker: 처리 중
+    when: 그룹 일괄 켜기·끄기 직후
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-005-4
+  source: REQ-GRP-005, REQ-BATCH-002
+  template: non_target_unchanged
+  params:
+    action: 그룹 일괄 켜기·끄기
+    targets: 그 그룹에 들지 않은 장비
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: P1(SRS v1 이어받음)
+- id: R-GRP-006-1
+  source: REQ-GRP-006 (답 13)
+  template: blocked_unchanged
+  params:
+    action: 건물 전체 끄기 첫 번째 누름
+    when: 첫 번째 누른 뒤 3초 안
+    fields:
+    - status
+    - processing
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 첫 번째 누름에는 '한 번 더' 안내만 나오고 장비가 바뀌면 안 됨. 첫 누름 뒤 3초가 지나 누른 것은 다시 첫 번째로 보고 실행하면 안 됨.
+  origin: 사용자 결정
+- id: R-GRP-006-2
+  source: REQ-GRP-006 (답 13·2차 답 4)
+  template: request_applied
+  params:
+    action: 3초 안에 건물 전체 끄기 두 번째 누름
+    targets: 모든 장비 중 ERROR·no_response가 아닌 장비(잠긴 장비·처리 중 장비 포함)
+    fields:
+    - status
+    expect: STOP, locked는 그대로
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 반영은 다른 명령처럼 0.3~1.5초 '처리 중'을 거쳐 1.7초 안(3차 답 1).
+  origin: 사용자 결정
+- id: R-GRP-006-3
+  source: REQ-GRP-006 (2차 답 4)
+  template: blocked_unchanged
+  params:
+    action: 건물 전체 끄기 실행
+    targets: 그때 처리 중이던 장비
+    fields:
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    expect: 앞서 보낸 명령이 취소되어 그 요청값이 나중에도 반영되지 않음
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-GRP-006-4
+  source: REQ-GRP-006 (2차 답 4)
+  template: history_logged
+  params:
+    event: 건물 전체 끄기로 처리 중 명령이 취소됨
+    type: 제어
+    device: 취소된 장비
+    must_include: 건물 전체 끄기로 취소됨
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-GRP-006-5
+  source: REQ-GRP-006 (2차 답 4)
+  template: blocked_unchanged
+  params:
+    action: 건물 전체 끄기 실행
+    targets: ERROR 장비(status·errorCode 그대로), no_response 장비(꺼지지 않고 안내), 통신이 끊긴 동안 전부(보낼 수 없음)
+    fields:
+    - status
+    - errorCode
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-GRP-006-6
+  source: REQ-GRP-006
+  template: blocked_unchanged
+  params:
+    condition: role == VIEWER
+    action: 건물 전체 끄기 두 번 누름
+    fields:
+    - status
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-006-7
+  source: REQ-GRP-006, 13절
+  template: api_status
+  params:
+    request: 'POST /api/commands (emergency: true)'
+    condition: role == VIEWER
+    status: 403
+    error_code: FORBIDDEN
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GRP-006-8
+  source: REQ-GRP-006 (2차 답 4)
+  template: api_status
+  params:
+    request: 'POST /api/commands (emergency: true)'
+    condition: target이 ALL이 아니거나 동작이 끄기(전원 정지)만이 아님
+    status: 400
+    error_code: BAD_REQUEST
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-GRP-007-1
+  source: REQ-GRP-007, 9절 상태 정합성
+  template: screen_equals_internal
+  params:
+    screen: visible_cards
+    internal: state_filter 조건을 만족하는 장비(운전=OPERATION, 정지=STOP, 에러=ERROR, 통신 불가=OFFLINE, 잠김=locked true, 처리 중=processing, 응답
+      없음=no_response)
+  check: code
+  layer: 1층
+  approval: 승인
+  note: '12-05 사용자 결정: 통신이 끊긴 동안(OFFLINE)은 고장 코드가 있는 장비도 통신 불가로 보고 에러에서 뺌.'
+  origin: SRS v2
+- id: R-GRP-007-2
+  source: REQ-GRP-007
+  template: count_equals
+  params:
+    screen: filter_note
+    count: N = 조건을 만족하는 장비 수, 선택 중 안 보이는 장비 수 = selected 중 visible_cards에 없는 장비 수
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 거르는 중일 때만. 알림에 거르는 상태 이름이 들어 있어야 함(''상태' 장비만 보는 중(N대)').
+  origin: SRS v2
+- id: R-GRP-008-1
+  source: REQ-GRP-008, REQ-LOCAL-004 (2차 답 8)
+  template: count_equals
+  params:
+    screen: op_table
+    count: 열(전체·그룹마다·그룹 밖) × 행(운전·정지·통신 불가·에러)마다 해당 장비를 status로 센 수
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 재부팅 중 장비는 재부팅 전 status 그대로 셈. '그룹 밖' 열은 그룹이 하나 이상 있을 때만 있어야 함. 12-05 사용자 결정 — 통신이 끊긴 동안은 고장 장비도 통신 불가로 셈(에러 0). 상태별 고르기·API 상태 수도 같음.
+  origin: 사용자 결정
+- id: R-GRP-008-2
+  source: REQ-GRP-008, 9절 상태 정합성
+  template: sum
+  params:
+    screen: op_table
+    parts: 그룹마다 열 + 그룹 밖 열
+    total: 전체 열
+    rows:
+    - 운전
+    - 정지
+    - 통신 불가
+    - 에러
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-001-1
+  source: REQ-SCH-001 (D-92)
+  template: request_applied
+  params:
+    action: '예약 만들기(맞는 입력: 이름·요일·시각·대상[전체·그룹·고른 장비]·동작)'
+    fields:
+    - schedules
+    expect: 새 예약이 다음 번호로 생기고 name·days·minute·set·target가 입력과 같으며 enabled true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: set에는 '그대로'가 아닌 항목만 들어야 함.
+  origin: 사용자 결정
+- id: R-SCH-001-2
+  source: REQ-SCH-001 (답 6·7)
+  template: screen_equals_internal
+  params:
+    screen: schedule_list
+    internal: schedules
+    format: 동작은 '켜기 · 모드 난방 · 설정 27°C · 풍량 강풍 · 잠금' 꼴, 풍량은 약풍·중풍·강풍·자동, 설정 온도는 화면 단위(°F 화면이면 '설정 81°F'), 대상은 전체·그룹 이름·고른 장비
+      name
+  check: code
+  layer: 1층
+  approval: 승인
+  note: set에 없는 항목은 목록에 나오면 안 됨.
+  origin: 사용자 결정
+- id: R-SCH-001-3
+  source: REQ-SCH-001 (답 7)
+  template: screen_equals_internal
+  params:
+    screen: today_list
+    internal: schedules 중 days에 clock.day가 든 것
+    format: enabled false면 '(꺼 둠)'과 함께 보임
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-SCH-001-4
+  source: REQ-SCH-001 (답 6) (3차 답)
+  template: non_target_unchanged
+  params:
+    action: °F 화면에서 예약 만들기(설정 온도는 °F로 입력, 61~86 정수)
+    fields:
+    - schedules[].set.setTemp
+    - history
+    expect: '저장·이력의 설정 온도는 입력한 °F에 가장 가까운 정수 °C(예: 80°F → 27°C). 61~86 정수 밖이면 거부 안내·목록 그대로'
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 3차 답 8.
+  origin: 사용자 결정
+- id: R-SCH-001-5
+  source: REQ-SCH-001, 10절 상태 정합성
+  template: persist_after_refresh
+  params:
+    fields:
+    - schedules
+    - schedule_list
+    - today_list
+  check: code
+  layer: 1층
+  approval: 승인
+  note: enabled 값도 같아야 함.
+  origin: SRS v2
+- id: R-SCH-001-6
+  source: REQ-SCH-001, 10절 정상 동작 2
+  template: schedule_effect
+  params:
+    when: 시험 시계가 예약 시각을 지남
+    targets: 실행 가능한 대상 장비
+    fields: set의 항목만
+    unchanged: set에 없는 항목
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 예약은 지연 없이 바로 반영. 결과는 같은 대상·항목을 화면에서 적용한 결과와 같아야 함.
+  origin: SRS v2
+- id: R-SCH-002-1
+  source: REQ-SCH-002, 10절 예외 처리 (3차 답 9)
+  template: blocked_unchanged
+  params:
+    action: 예약 만들기
+    condition:
+    - 이름이 비었거나 빈칸뿐(앞뒤 빈칸은 지우고 판정)
+    - 요일 없음
+    - 시각 형식 틀림
+    - 바꿀 동작 없음(모두 '그대로')
+    - 대상이 '장비 고르기'인데 체크한 장비 없음
+    - 설정 온도가 16~30 정수 밖
+    - 이름 12자 초과
+    - 이미 예약 20개
+    fields:
+    - schedules
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-SCH-002-2
+  source: REQ-SCH-002, 13절 오류 이름표 (3차 답 9)
+  template: api_status
+  params:
+    request: POST /api/schedules
+    condition: 이름 없음·요일 없음·시각 형식 틀림·set 비었음·deviceIds 비었음·없는 장비·설정 온도 16~30 정수 밖·이름 12자 초과
+    status: 400
+    error_code: BAD_REQUEST
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-SCH-003-1
+  source: REQ-SCH-003, 10절 정상 동작 3
+  template: schedule_effect
+  params:
+    when: 같은 minute·같은 요일의 켜진 예약 둘 이상이 같은 장비를 대상으로 함
+    order: 예약 번호 오름차순(목록 위→아래)으로 실행, 꺼 둔 예약은 빼고
+    expect: '아래(번호가 큰) 예약 값이 남음. 예: 위 ''켜기''·아래 ''끄기'' → STOP'
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-004-1
+  source: REQ-SCH-004
+  template: schedule_effect
+  params:
+    when: 시험 시계가 예약 시각을 지남
+    targets: 대상 장비
+    fields: set의 항목만
+    skip_when:
+    - locked(해제 예약 제외)
+    - errorCode
+    - processing
+    - no_response
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 건너뛴 장비는 값 그대로, 나머지 대상은 실행.
+  origin: SRS v2
+- id: R-SCH-004-2
+  source: REQ-SCH-004
+  template: history_logged
+  params:
+    event: 예약 실행에서 잠김·오류·처리 중·응답 없음 장비를 건너뜀
+    type: 예약
+    device: 건너뛴 장비
+    must_include: 건너뜀
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-004-3
+  source: REQ-SCH-004
+  template: schedule_effect
+  params:
+    when: gateway_online == false인 동안 예약 시각이 지남
+    targets: 없음
+    fields: 없음
+    expect: 모든 대상 값 그대로, 이력(type 예약)에 '실행 못 함'
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-004-4
+  source: REQ-SCH-004, 10절 대안 동작
+  template: schedule_effect
+  params:
+    when: 잠긴 장비가 대상인 '잠금 해제 + 다른 항목' 예약 시각이 지남
+    targets: 그 잠긴 장비
+    fields:
+    - locked
+    expect: locked만 false, 다른 항목 그대로, 이력에 사유
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-005-1
+  source: REQ-SCH-005 (답 15), 10절 정상 동작 4
+  template: schedule_effect
+  params:
+    when: 시험 시계 +N분(N < 1440)
+    targets: 출발 시각은 빼고 도착 시각은 넣은 사이의 켜진 예약
+    order: 시각 순, 같은 시각은 번호 순
+    expect: 08:00에서 +1분 → 08:01 예약만 실행, 08:00 예약은 실행 안 함
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-SCH-005-2
+  source: REQ-SCH-005 (2차 답 5) (3차 답)
+  template: schedule_effect
+  params:
+    when: 시험 시계 시각 맞춤 또는 +N분(N ≥ 1440)
+    targets: 없음
+    fields: 없음
+    expect: 출발과 도착 사이의 예약은 실행하지 않음. 단 시각 맞춤은 도착한 그 시각(요일·분)의 켜진 예약은 실행. 하루 이상 돌림은 도착 시각 예약도 실행 안 함
+  check: code
+  layer: 1층
+  approval: 승인
+  note: '3차 답 7: 시각 맞춤의 도착 시각 예약은 실행.'
+  origin: 사용자 결정
+- id: R-SCH-005-3
+  source: REQ-SCH-005 (2차 답 5)
+  template: history_logged
+  params:
+    event: 시각 맞춤 또는 하루 이상 한꺼번에 돌림
+    type: 예약
+    must_include: 사이의 예약은 실행 안 함
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-SCH-005-4
+  source: REQ-SCH-005, 13절 오류 이름표
+  template: api_status
+  params:
+    request: POST /api/schedules
+    condition: 이미 예약이 20개
+    status: 409
+    error_code: LIMIT
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-006-1
+  source: REQ-SCH-006, 10절 예외 처리
+  template: blocked_unchanged
+  params:
+    condition: role == VIEWER
+    action: 예약 만들기·켜기·끄기·지우기
+    fields:
+    - schedules
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: API 쪽은 R-AUTH-001-V2-2.
+  origin: SRS v2
+- id: R-SCH-007-1
+  source: REQ-SCH-007, 부록 REQ-MODE-002
+  template: schedule_effect
+  params:
+    when: 예약 실행 결과 장비 mode가 FAN 또는 DRY(예약이 모드를 바꾸지 않아도 이미 FAN·DRY인 경우 포함)
+    targets: 그 장비
+    fields: set 중 setTemp를 뺀 항목
+    unchanged:
+    - setTemp
+  check: code
+  layer: 1층
+  approval: 승인
+  note: '예: 모드 송풍 + 설정 20°C 예약 → mode만 FAN, setTemp 그대로.'
+  origin: P1(SRS v1 이어받음)
+- id: R-SCH-007-2
+  source: REQ-SCH-007, 10절 대안 동작
+  template: history_logged
+  params:
+    event: 송풍·제습이라 예약의 설정 온도를 바꾸지 않음
+    type: 예약
+    device: 그 장비
+    must_include: 설정 온도를 바꾸지 않은 사유
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-008-1
+  source: REQ-SCH-008
+  template: schedule_effect
+  params:
+    when: enabled == false인 예약의 시각이 지남
+    targets: 없음
+    fields: 없음
+    expect: 대상 값 그대로. 다시 켜면 다음 시각에 실행됨
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-008-2
+  source: REQ-SCH-008
+  template: request_applied
+  params:
+    action: 예약 켜기·끄기·지우기(ADMIN)
+    fields:
+    - schedules
+    - schedule_list
+    - today_list
+    expect: enabled가 바뀌거나 예약이 없어짐
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-008-3
+  source: REQ-SCH-008, 10절 정상 동작 6
+  template: history_logged
+  params:
+    event: 예약 켬·끔·삭제
+    type: 예약
+    must_include: 켬·끔·삭제 중 한 일과 예약 이름
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-009-1
+  source: REQ-SCH-009 (답 3), 14-1절 숫자 안내
+  template: count_equals
+  params:
+    screen: toast
+    count: 실행된 예약마다 한 줄. N = 그 예약을 받아들인 장비 수(값이 이미 같아도 셈), M = 건너뛴 장비 수
+  check: code
+  layer: 1층
+  approval: 승인
+  note: M이 0이면 '(, M대 건너뜀)' 부분이 없어도 됨. 실행 못 함이면 숫자 대신 '실행 못 함' 줄. 잠금 해제만 된 장비도 '적용'에 셈(3차 답 4). 재부팅 뒤 실행으로 미룬 장비도 '적용'(3차
+    답 3).
+  origin: 사용자 결정
+- id: R-SCH-009-2
+  source: REQ-SCH-009, 14-1절
+  template: semantic
+  params:
+    screen: toast
+    meaning: 예약 「이름」이 실행되어 N대 적용·M대 건너뜀, 또는 통신 끊김·대상 장비 없음으로 실행하지 못했다는 뜻
+  check: ai
+  layer: 2층
+  approval: 승인
+  origin: SRS v2
+- id: R-SCH-010-1
+  source: REQ-SCH-010, 10절 정상 동작 4
+  template: schedule_effect
+  params:
+    when: '시험 시계가 자정을 넘김(예: 일 23:55에서 +10분)'
+    targets: 요일과 시각이 맞는 켜진 예약
+    expect: 일 23:59 '일' 예약 실행, 월 00:00 '월' 예약 실행, '일' 00:00 예약은 실행 안 함
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-HIST-001-1
+  source: REQ-HIST-001 (답 8)
+  template: history_logged
+  params:
+    event: 제어(적용·일괄·거부) / 예약(실행·건너뜀·켬·끔·삭제) / 알람(고장 생김·풀림) / 현장(현장 리모컨 조작) / 통신(끊김·복구) / 접속(권한 관리자·보기 전용 바꾸기)
+    type: 각 일에 맞는 종류(제어·예약·알람·현장·통신·접속)
+    must_include: 장비가 있는 일이면 그 장비
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-HIST-001-2
+  source: 11절 상태 정합성
+  template: history_logged
+  params:
+    event: 적용·거부·건너뜀이 이력에 남음
+    must_match: 이력의 결과가 그 장비의 실제 값 변화와 같음(적용이면 바뀜, 거부·건너뜀이면 그대로)
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-HIST-002-1
+  source: REQ-HIST-002
+  template: history_logged
+  params:
+    event: 모든 이력
+    numbering: n이 1씩 늘고 건너뛰거나 겹치지 않음
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-HIST-002-2
+  source: REQ-HIST-002, 11절 정상 동작 2
+  template: range
+  params:
+    field: history 건수
+    max: 500
+    rule: 500건을 넘으면 n이 가장 작은 것부터 지움
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-HIST-002-3
+  source: REQ-HIST-002, 부록 REQ-PERSIST-001
+  template: persist_after_refresh
+  params:
+    fields:
+    - history
+    - history_list
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 새로고침 앞뒤 건수와 번호가 같아야 함.
+  origin: P1(SRS v1 이어받음)
+- id: R-HIST-003-1
+  source: REQ-HIST-003
+  template: screen_equals_internal
+  params:
+    screen: history_list(종류·장비로 거른 뒤)
+    internal: history 중 type·device가 거르기 조건과 같은 것
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-HIST-004-1
+  source: REQ-HIST-004
+  template: history_logged
+  params:
+    event: 화면(제어 패널·그룹·예약)에서 한 조작 / 왼쪽 메뉴 API 화면·외부 API 호출로 한 일
+    must_include: API로 들어온 일만 detail에 '(API)', 화면 조작에는 '(API)'가 없음
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 서버 모드에서도 같음.
+  origin: SRS v2
+- id: R-LOCAL-001-1
+  source: REQ-LOCAL-001
+  template: request_applied
+  params:
+    action: 현장 리모컨 설정 온도 ± 또는 전원(잠김·오류·재부팅 중 아님, 통신 연결)
+    fields:
+    - setTemp
+    - status
+    expect: 내부 값이 바뀌고 카드·제어 패널(그 장비가 선택된 경우) 값도 같음
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-LOCAL-001-2
+  source: REQ-LOCAL-001
+  template: history_logged
+  params:
+    event: 현장 리모컨 조작이 반영됨
+    type: 현장
+    device: 그 장비
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-LOCAL-002-1
+  source: REQ-LOCAL-002
+  template: blocked_unchanged
+  params:
+    action: 현장 리모컨 조작
+    targets: locked == true, status == ERROR, rebooting에 든 장비
+    fields:
+    - setTemp
+    - status
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 오류 장비는 설정 온도 조작도 막힘(D-92).
+  origin: SRS v2
+- id: R-LOCAL-002-2
+  source: REQ-LOCAL-002
+  template: history_logged
+  params:
+    event: 잠김·오류·재부팅 중이라 현장 조작을 받지 않음
+    type: 현장
+    device: 그 장비
+    must_include: 무시
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-LOCAL-002-3
+  source: REQ-LOCAL-002 (D-92·2차 답 6)
+  template: blocked_unchanged
+  params:
+    action: gateway_online == false인 동안 현장 리모컨 조작, 그 뒤 통신 복구
+    fields:
+    - setTemp
+    - status
+    - history
+    expect: 값 그대로, 그 조작에 대한 이력이 생기지 않음, 다시 연결돼도 반영 안 됨
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-LOCAL-003-1
+  source: REQ-LOCAL-003 (답 12·2차 답 7)
+  template: screen_equals_internal
+  params:
+    when: 제어 패널에 적용하지 않은 대기값이 있는 장비가 현장에서 바뀐 뒤
+    screen: 제어 패널 대기값 전부(전원·모드·설정 온도·풍량·잠금)
+    internal: 그 장비의 지금 값
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 일부 항목만 되돌리고 나머지 대기값이 남으면 위반. 여러 대를 골랐으면 그중 하나라도 현장에서 바뀌면 되돌리고 안내(3차 답 12). 편집 중 = 패널 버튼으로 바꿔 둔 항목 중 적용하면 실제로 바뀌는 것이 있음(12-05 사용자 결정, 눌렀다 원래 값으로 되돌리면 편집 중 아님). 안내가 없으면 위반.
+  origin: 사용자 결정
+- id: R-LOCAL-003-2
+  source: REQ-LOCAL-003, 14-1절
+  template: semantic
+  params:
+    screen: toast
+    meaning: 장비에서 값이 바뀌어 편집 중인 값을 다시 불러왔다는 뜻
+  check: ai
+  layer: 2층
+  approval: 승인
+  origin: SRS v2
+- id: R-LOCAL-003-3
+  source: REQ-LOCAL-003 (2차 답 7)
+  template: screen_equals_internal
+  params:
+    when: 대기값 없이 선택만 한 장비가 현장에서 바뀐 뒤
+    screen:
+    - 제어 패널 값
+    - toast
+    internal: 그 장비의 지금 값
+    expect: 패널 값은 다시 불러오고 다시 불러왔다는 안내는 없음
+  check: code
+  layer: 1층
+  approval: 승인
+  note: '12-05 사용자 결정: 버튼을 눌렀다가 원래 값으로 되돌려 패널 값 = 장비 값이면 편집 중이 아니므로 안내가 없어야 함.'
+  origin: 사용자 결정
+- id: R-LOCAL-004-1
+  source: REQ-LOCAL-004 (답 11)
+  template: delayed_apply
+  params:
+    fields:
+    - rebooting
+    min_ms: 2000
+    max_ms: 2200
+    marker: 재부팅 중
+    when: 재부팅 시작부터 끝까지
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 재부팅 중에는 장비가 rebooting에 들고 카드에 '재부팅 중' 배지, 2.0~2.2초 안에 빠지고 배지가 사라져야 함.
+  origin: 사용자 결정
+- id: R-LOCAL-004-2
+  source: REQ-LOCAL-004 (2차 답 8)
+  template: screen_equals_internal
+  params:
+    when: 재부팅 중
+    screen:
+    - cards
+    - op_table
+    internal: 재부팅 전 status
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 재부팅 중에도 status는 재부팅 전 그대로이고 현황판도 그대로 셈.
+  origin: 사용자 결정
+- id: R-LOCAL-004-3
+  source: REQ-LOCAL-004, 12절
+  template: blocked_unchanged
+  params:
+    condition: 장비가 rebooting에 듦
+    action: 화면 적용·일괄·예약 등 중앙 명령
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-LOCAL-004-4
+  source: REQ-LOCAL-004, 13절 오류 이름표
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}
+    condition: id가 rebooting에 듦
+    status: 409
+    error_code: BUSY
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-LOCAL-004-5
+  source: REQ-LOCAL-004 (2차 답 8) (3차 답)
+  template: non_target_unchanged
+  params:
+    action: 재부팅 끝
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    - errorCode
+    expect: OPERATION이던 장비는 OPERATION, STOP이던 장비는 STOP, ERROR는 ERROR·errorCode 그대로, 그사이 통신이 끊겼으면 OFFLINE. mode·setTemp·fanSpeed·locked는
+      재부팅 전과 같음
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 2차 답 8·3차 답 10.
+  origin: 사용자 결정
+- id: R-API-001-1
+  source: REQ-API-001 (2차 답 10), 13절 경로 표
+  template: api_status
+  params:
+    request:
+    - GET /api/health
+    - GET /api/devices
+    - GET /api/devices/{id}
+    - PATCH /api/devices/{id}
+    - POST /api/commands
+    - GET /api/commands/{id}
+    - GET /api/status
+    - GET /api/groups
+    - POST /api/groups
+    - PUT /api/groups/{name}
+    - DELETE /api/groups/{name}
+    - GET /api/schedules
+    - POST /api/schedules
+    - PATCH /api/schedules/{no}
+    - DELETE /api/schedules/{no}
+    - GET /api/history
+    condition: ADMIN, 맞는 본문·조건, 있는 대상
+    status: 성공(2xx). 제어(PATCH /api/devices/{id}, POST /api/commands)는 202 + 명령 번호, 그룹 만들기는 201
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 다른 성공 코드는 질문으로 남김. 404·405가 오면 위반.
+  origin: 사용자 결정
+- id: R-API-002-1
+  source: REQ-API-002 (답 9)
+  template: api_status
+  params:
+    request: 모든 API
+    condition: 거부(4xx·5xx) 응답
+    body_format: '{error:{code,message}}'
+    error_code: 13절 오류 이름표와 글자까지 같음
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-API-002-2
+  source: REQ-API-002, 13절 오류 이름표
+  template: api_status
+  params:
+    request: 모든 API
+    condition: 주소 뒤 조건이 틀림(없는 그룹·상태) → 400 BAD_QUERY / 본문이 JSON이 아님 → 400 BAD_JSON / 없는 장비·명령·그룹·예약·경로 → 404 NOT_FOUND / 그
+      경로에 안 되는 방법 → 405 METHOD_NOT_ALLOWED
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-API-002-3
+  source: REQ-API-002 (답 10)
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}
+    condition: 거부 사유가 여럿 겹침
+    priority:
+    - 권한 403 FORBIDDEN
+    - 통신 끊김 503 GATEWAY_OFFLINE
+    - 처리 중 409 BUSY
+    - 고장 409 DEVICE_ERROR
+    - 잠김 423 LOCKED
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 겹친 사유 중 가장 앞 순서의 상태 번호·이름표가 와야 함.
+  origin: 사용자 결정
+- id: R-API-002-4
+  source: REQ-API-002 (답 10)
+  template: api_status
+  params:
+    request: POST /api/commands
+    condition: 대상 중 일부가 막힘
+    status: 202
+    expect: 막힌 장비가 응답의 rejected 목록에 모두 있고, 그 장비는 값 그대로
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-API-002-5
+  source: REQ-API-002, 13절 오류 이름표
+  template: api_status
+  params:
+    request: POST /api/commands
+    condition: 받아들인 장비가 하나도 없음
+    status: 409
+    error_code: NOTHING_ACCEPTED
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-API-003-1
+  source: REQ-API-003
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}, POST /api/commands
+    condition: 받아들일 수 있는 제어
+    status: 202
+    expect: 본문에 명령 번호가 있고 GET /api/commands/{번호}가 200
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-API-003-2
+  source: REQ-API-003, 8절 상태 정합성 (3차 답)
+  template: api_equals_screen
+  params:
+    api: GET /api/commands/{id}
+    fields:
+    - command.status
+    - result
+    expect: 처리 중 장비가 남아 있으면 PENDING. 끝난 뒤 받은 장비가 하나도 안 바뀌면 FAILED, 일부만 바뀌었거나 처음 응답에 거부된 장비(rejected)가 있으면 PARTIAL, 그 밖에는 DONE.
+      장비별 result는 그 장비의 실제 값 변화와 같음
+  check: code
+  layer: 1층
+  approval: 승인
+  note: '3차 답 5: 거부된 장비가 있으면 PARTIAL. 성공 번호는 만들기 201·바꾸기/켜기·끄기/삭제 200·제어 202(3차 답 6).'
+  origin: 사용자 결정
+- id: R-API-004-1
+  source: REQ-API-004, 13절 상태 정합성
+  template: api_equals_screen
+  params:
+    api: GET /api/devices, GET /api/devices/{id}
+    fields:
+    - status
+    - mode
+    - setTemp
+    - currentTemp
+    - fanSpeed
+    - locked
+    - errorCode
+    - group
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-API-004-2
+  source: REQ-API-004
+  template: api_equals_screen
+  params:
+    api: GET /api/status
+    fields: 전체·그룹마다·그룹 밖의 운전·정지·통신 불가·에러 수
+    screen: op_table
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-API-004-3
+  source: REQ-API-004, 13절 경로 표
+  template: api_equals_screen
+  params:
+    api: GET /api/devices?group=&state=
+    fields:
+    - id
+    expect: 그룹 이름이면 그 그룹 장비, group=- 이면 group이 null인 장비, state면 그 상태 장비만
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-API-004-4
+  source: REQ-API-004, REQ-HIST-003
+  template: api_equals_screen
+  params:
+    api: GET /api/groups, GET /api/schedules, GET /api/history?type=&device=&limit=
+    fields:
+    - groups
+    - schedules
+    - history
+    screen:
+    - group_list
+    - schedule_list
+    - history_list
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 이력은 최근 것부터, limit 이하 건수, type·device 조건에 맞는 것만.
+  origin: SRS v2
+- id: R-API-004-5
+  source: REQ-API-004 (2차 답 9)
+  template: api_equals_screen
+  params:
+    api: GET /api/devices?unit=F, GET /api/devices/{id}?unit=F, GET /api/status?unit=F
+    fields:
+    - setTemp
+    - currentTemp
+    - unit
+    expect: setTemp는 °F 정수, currentTemp는 °F 소수 한 자리, 응답에 unit. unit을 안 주면 °C
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 조회 뒤에도 내부 setTemp·currentTemp는 °C 그대로(v1 R-TEMP-002-1).
+  origin: 사용자 결정
+- id: R-API-004-6
+  source: REQ-API-004 (2차 답 9)
+  template: api_status
+  params:
+    request: GET /api/devices·/api/devices/{id}·/api/status
+    condition: unit이 C·F가 아닌 값
+    status: 400
+    error_code: BAD_QUERY
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: 사용자 결정
+- id: R-API-004-7
+  source: REQ-API-004 (2차 답 9)
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}, POST /api/commands, POST /api/schedules
+    condition: 'set.setTemp가 °F로 보낸 듯한 값(예: 80) — 쓰기 온도는 늘 °C로 해석'
+    status: 400
+    error_code: BAD_REQUEST
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 화면이 °F여도 쓰기 온도를 °F로 해석해 바꾸면 위반.
+  origin: 사용자 결정
+- id: R-SRV-001-1
+  source: REQ-SRV-001
+  template: api_equals_screen
+  params:
+    mode: 서버 모드
+    api: GET /api/devices, GET /api/status, GET /api/groups, GET /api/schedules
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    - group
+    - groups
+    - schedules
+    expect: 서버 주소로 연 한 화면의 조작이 서버 상태를 바꾸고 다른 화면·API에서 같은 값이 보임
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SRV-002-1
+  source: REQ-SRV-002, 13절 상태 정합성
+  template: api_status
+  params:
+    mode: 서버 모드
+    request: PATCH /api/devices/{id} 같은 장비에 동시 20개(서로 다른 set)
+    status: 202 정확히 1개, 409 BUSY 19개
+    expect: 처리 뒤 장비 값이 202를 받은 요청의 set과 같고 다른 요청 값이 섞이지 않음
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SRV-003-1
+  source: REQ-SRV-003
+  template: api_status
+  params:
+    mode: 서버 모드
+    request: POST /api/groups 같은 이름 동시 10개
+    status: 201 정확히 1개, 나머지는 409
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-SRV-003-2
+  source: REQ-SRV-003, 13절 상태 정합성
+  template: exclusive
+  params:
+    what: 그룹 이름
+    field: groups[].name
+    expect: 그 이름의 그룹이 정확히 1개
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-UI-001-1
+  source: REQ-UI-001
+  template: range
+  params:
+    field: render_pending이 켜져 있는 시간
+    max_ms: 200
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 상태가 바뀌면 render_pending이 켜졌다가 0.2초 안에 꺼져야 함. 판정은 1초로 느슨하게 함(12-05 사용자 결정 — 탐색 프로그램이 읽는 동안 페이지 타이머가 늦어져 결함 없는 판에서도 0.375초가 나옴).
+  origin: SRS v2
+- id: R-UI-001-2
+  source: REQ-UI-001
+  template: screen_equals_internal
+  params:
+    when: 상태가 바뀐 뒤 화면이 아직 갱신되지 않은 동안
+    screen: render_pending
+    internal: 'true'
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 화면 값과 내부 값이 다른데 render_pending이 꺼져 있으면 위반(갱신을 기다리는 동안 표시).
+  origin: SRS v2
+- id: R-AUTH-001-V2-1
+  source: 부록 REQ-AUTH-001, 9절 예외 처리
+  template: blocked_unchanged
+  params:
+    condition: role == VIEWER
+    action: 그룹 만들기·지우기, 그룹 일괄 켜기·끄기
+    fields:
+    - groups
+    - group
+    - status
+    notice_required: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 예약 쓰기는 R-SCH-006-1, 건물 전체 끄기는 R-GRP-006-6.
+  origin: P1(SRS v1 이어받음)
+- id: R-AUTH-001-V2-2
+  source: 부록 REQ-AUTH-001, 13절 오류 이름표
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}, POST /api/commands, POST /api/groups, PUT·DELETE /api/groups/{name}, POST /api/schedules,
+      PATCH·DELETE /api/schedules/{no}
+    condition: 요청의 역할 값이 VIEWER
+    status: 403
+    error_code: FORBIDDEN
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: P1(SRS v1 이어받음)
+- id: R-PERSIST-001-V2-1
+  source: 부록 REQ-PERSIST-001
+  template: persist_after_refresh
+  params:
+    fields:
+    - groups
+    - group
+    - group_list
+    - cards의 그룹 이름
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 예약은 R-SCH-001-5, 이력은 R-HIST-002-3에서 봄.
+  origin: P1(SRS v1 이어받음)
+- id: R-PERSIST-001-V2-2
+  source: 부록 REQ-PERSIST-001, REQ-SRV-001
+  template: persist_after_refresh
+  params:
+    mode: 서버 모드
+    fields:
+    - 장비 값
+    - groups
+    - schedules
+    - history
+    expect: 새로고침 뒤 화면 = 서버 상태(GET API로 본 값)
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: P1(SRS v1 이어받음)
+- id: R-OVERVIEW-001-V2-1
+  source: 부록 REQ-OVERVIEW-001
+  template: sum
+  params:
+    screen: overview
+    parts:
+    - 운전
+    - 정지
+    - 오류
+    total: 장비 수
+  check: code
+  layer: 1층
+  approval: 승인
+  note: v1 R-OVERVIEW-001-1의 기준 16을 장비 수로 바꿔 읽음. 게이트웨이가 끊긴 동안 판정하지 않는 v1 조건(Q5)은 그대로. 장비 수 바꾸기 도구는 탐색에서 쓰지 않으므로 사실상 16.
+  origin: P1(SRS v1 이어받음)
+- id: R-MONITOR-001-V2-1
+  source: 부록 REQ-MONITOR-001
+  template: screen_equals_internal
+  params:
+    when: 실내 온도 ± 뒤
+    screen: cards의 현재 온도
+    internal: currentTemp
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: P1(SRS v1 이어받음)
+- id: R-BATCH-001-V2-1
+  source: 부록 REQ-BATCH-001
+  template: request_applied
+  params:
+    action: 복수 선택 적용(no_response 장비 섞임)
+    targets: 허용 장비 중 응답한 장비 전부
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: P1(SRS v1 이어받음)
+- id: R-BATCH-002-V2-1
+  source: 부록 REQ-BATCH-002
+  template: blocked_unchanged
+  params:
+    action: 복수 선택 적용
+    targets: 응답 없음 장비
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+  check: code
+  layer: 1층
+  approval: 승인
+  note: v1 R-BATCH-002-2의 차단 장비에 응답 없음 장비를 더함.
+  origin: P1(SRS v1 이어받음)
+- id: R-TEMP-001-V2-1
+  source: 부록 REQ-TEMP-001, 13절 오류 이름표
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}, POST /api/commands
+    condition: set.setTemp가 16~30 밖
+    status: 400
+    error_code: BAD_REQUEST
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 정수가 아닌 값의 처리는 질문으로 남김.
+  origin: P1(SRS v1 이어받음)
+- id: R-TEMP-001-V2-2
+  source: 부록 REQ-TEMP-001, REQ-SCH-002
+  template: range
+  params:
+    field: schedules[].set.setTemp
+    min: 16
+    max: 30
+    integer: true
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 저장된 예약 설정 온도는 언제나 16~30 정수 °C.
+  origin: P1(SRS v1 이어받음)
+- id: R-LOCK-001-V2-1
+  source: 부록 REQ-LOCK-001, 10절 대안 동작
+  template: schedule_effect
+  params:
+    when: 잠긴 장비가 대상인 '잠금 해제' 예약 시각이 지남
+    targets: 그 잠긴 장비(건너뛰지 않음)
+    fields:
+    - locked
+    expect: locked false
+  check: code
+  layer: 1층
+  approval: 승인
+  note: 해제 말고 다른 항목이 함께 있을 때는 R-SCH-004-4.
+  origin: P1(SRS v1 이어받음)
+- id: R-LOCK-001-V2-2
+  source: 부록 REQ-LOCK·ERROR·GATEWAY, 13절 오류 이름표
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}
+    condition: locked == true and set.locked != false
+    status: 423
+    error_code: LOCKED
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-ERROR-001-V2-1
+  source: 부록 REQ-LOCK·ERROR·GATEWAY, 13절 오류 이름표
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}
+    condition: status == ERROR (잠금 해제 요청 포함)
+    status: 409
+    error_code: DEVICE_ERROR
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-GATEWAY-001-V2-1
+  source: 부록 REQ-LOCK·ERROR·GATEWAY, 13절 오류 이름표
+  template: api_status
+  params:
+    request: PATCH /api/devices/{id}, POST /api/commands
+    condition: gateway_online == false
+    status: 503
+    error_code: GATEWAY_OFFLINE
+    unchanged: true
+  check: code
+  layer: 1층
+  approval: 승인
+  origin: SRS v2
+- id: R-EXCL-V2-1
+  source: 1절 제외 범위
+  template: exclusion
+  params:
+    target: 왼쪽 메뉴 '자율 QA' 화면
+    reason: 프로젝트1 원본 항목으로 없는 것으로 봄
+  check: none
+  layer: 공통
+  approval: 승인
+  note: 탐색·보고에서 모두 뺌.
+  origin: SRS v2(제외 범위)
+- id: R-EXCL-V2-2
+  source: 1절 제외 범위
+  template: exclusion
+  params:
+    target: 시험 장치 전용 도구(장비 수 바꾸기 16·64·128대, 성능 측정, 초기화)와 그 도구로 생긴 상태
+    reason: 현실에서 생기지 않는 일
+  check: none
+  layer: 공통
+  approval: 승인
+  note: '탐색에서 쓰지 않음. 예: 장비가 줄어 예약이 없는 장비를 가리키는 상태는 이슈로 올리지 않음. 성능 측정 때만 씀.'
+  origin: SRS v2(제외 범위)
+- id: R-EXCL-V2-3
+  source: 1절 제외 범위, 13절 제약사항
+  template: exclusion
+  params:
+    target: 서버·페이지의 /api/test/… 경로 자체의 동작
+    reason: 상태를 만드는 시험 도구이며 제품 요구사항이 아님
+  check: none
+  layer: 공통
+  approval: 승인
+  origin: SRS v2(제외 범위)
+- id: R-EXCL-V2-4
+  source: 1절 제외 범위, 2026-11-30 사용자
+  template: exclusion
+  params:
+    target: 현실을 흉내 내는 시험 도구(현장 리모컨, 실내 온도, 장비 재부팅, 응답 없음 넣기·풀기, 고장 넣기·풀기, 통신 끊기·복구, 시험 시계)의 도구 자체 동작
+    reason: 상황을 만드는 데만 씀
+  check: none
+  layer: 공통
+  approval: 승인
+  note: '이 도구로 상황을 만든 뒤 제품의 반응은 판정하되, 도구 단추·입력 자체의 동작(예: 시계 입력칸 모양)은 판정하지 않음. 시험 도구로 만든 예외만으로 이슈를 올리지 않음.'
+  origin: SRS v2(제외 범위)
+- id: R-EXCL-V2-5
+  source: 14절 REQ-PERF-001~004, 14-1절 측정
+  template: exclusion
+  params:
+    target: 성능 요구 REQ-PERF-001~004
+    reason: 따로 측정하며 탐색 판정 밖
+  check: none
+  layer: 공통
+  approval: 승인
+  note: REQ-UI-001(0.2초 갱신)은 1층 판정 대상이므로 여기서 빼지 않음.
+  origin: SRS v2(제외 범위)
+- id: R-EXCL-V2-6
+  source: 1절 제외 범위, 13절 제약사항
+  template: exclusion
+  params:
+    target: 서버를 다시 켠 뒤의 상태 보존
+    reason: 서버는 메모리에만 상태를 둠
+  check: none
+  layer: 공통
+  approval: 승인
+  origin: SRS v2(제외 범위)
+- id: R-EXCL-V2-7
+  source: 1절 제외 범위, 13절 제약사항, 14절 제약사항
+  template: exclusion
+  params:
+    target: 사용자 인증
+    reason: 권한은 요청에 담긴 역할 값으로만 구분
+  check: none
+  layer: 공통
+  approval: 승인
+  origin: SRS v2(제외 범위)
+- id: R-EXCL-V2-8
+  source: 1절 제외 범위, 14절 제약사항
+  template: exclusion
+  params:
+    target: 실제 배포 환경의 서버 성능(네트워크·여러 프로세스·장애 이중화), 서버 영속 저장, REQ-SRV-002·003 밖의 동시성
+    reason: 범위 밖
+  check: none
+  layer: 공통
+  approval: 승인
+  origin: SRS v2(제외 범위)
+- id: R-EXCL-V2-9
+  source: 9절 제약사항(D-92)
+  template: exclusion
+  params:
+    target: 층 배정·층 거르기·층 일괄 제어
+    reason: v2에 층 개념이 없음
+  check: none
+  layer: 공통
+  approval: 승인
+  note: 층 기능이 없는 것은 결함이 아님.
+  origin: SRS v2(제외 범위)
+- id: R-EXCL-V2-10
+  source: 8절 제약사항, 11절 제약사항
+  template: exclusion
+  params:
+    target: 지연 시간·응답 없음이 실제 통신 시간과 맞는지, 이력의 감사 로그 법적 요건
+    reason: 시뮬레이션
+  check: none
+  layer: 공통
+  approval: 승인
+  origin: SRS v2(제외 범위)
+- id: R-TEMP-001-V2-API
+  source: REQ-TEMP-001 (3차 답 11)
+  template: api_status
+  check: code
+  layer: 1층
+  params:
+    request: PATCH /api/devices/{id} 또는 POST /api/commands
+    condition: 'set.setTemp가 정수가 아님(예: 24.5)'
+    status: 400
+    error_code: BAD_REQUEST
+    unchanged: true
+  approval: 승인
+  origin: 사용자 결정
+- id: R-HIST-004-3
+  source: REQ-HIST-004 (3차 답 13)
+  template: history_logged
+  check: code
+  layer: 1층
+  params:
+    event: API로 만든 예약이 시각이 되어 실행·건너뜀
+    type: 예약
+    must_not_include: (API)
+  approval: 승인
+  origin: 사용자 결정
+- id: R-PERSIST-001-V2-CMD
+  source: REQ-PERSIST-001 (3차 답 14)
+  template: persist_after_refresh
+  check: code
+  layer: 1층
+  params:
+    when: 페이지 모드에서 장비가 processing인 동안 새로고침
+    fields:
+    - status
+    - mode
+    - setTemp
+    - fanSpeed
+    - locked
+    expect: 그 명령은 취소되어 적용 전 값 그대로(서버 모드는 서버가 끝까지 처리해 반영)
+  approval: 승인
+  origin: 사용자 결정
+- id: R-CMD-002-8
+  source: REQ-CMD-002, REQ-LOCAL-004 (2026-12-05 사용자 결정)
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    screen: toast
+    must_contain: 재부팅 중 장비 이름은 '재부팅 중' 뒤에, 처리 중 장비 이름은 '처리 중' 뒤에
+    internal: rebooting / processing ∩ selected(적용 시점)
+  note: 재부팅 중 장비를 '처리 중'으로만 부르면 위반(카드의 '재부팅 중' 표시와 같게). 패널 안내도 같은 방식으로 나눔.
+  approval: 승인
+  origin: 사용자 결정
+- id: R-CMD-004-3
+  source: REQ-CMD-004, 부록 REQ-PERSIST-001 (2026-12-05 사용자 결정)
+  template: persist_after_refresh
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - no_response
+    - cards의 '응답 없음' 배지
+    expect: 새로고침 뒤에도 응답 없음 표시가 그대로 남음(다음 명령 성공·재부팅 끝·'정상으로'에서만 사라짐, R-CMD-004-2)
+  approval: 승인
+  origin: 사용자 결정
+- id: R-SCH-011-1
+  source: REQ-LOCAL-003, REQ-SCH (2026-12-05 사용자 결정)
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    when: 제어 패널에 적용하지 않은 대기값이 있을 때(편집 중) 예약 운전이 패널에 보이는 장비의 제어 값을 바꿈
+    screen:
+    - 제어 패널 대기값 전부
+    - toast
+    internal: 그 장비의 지금 값
+    expect: 현장 조작(R-LOCAL-003-1)과 같게 패널 값을 다시 불러오고, 편집 중인 값을 다시 불러왔다는 안내가 있음
+  note: 예약 실행 알림에 이어 붙여도 됨. 처리 중·재부팅 중 장비가 패널에 보이면 판정 안 함(명령 반영과 섞임).
+  approval: 승인
+  origin: 사용자 결정
+- id: R-SCH-011-2
+  source: REQ-LOCAL-003, REQ-SCH (2026-12-05 사용자 결정)
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    when: 편집 중이 아닐 때 예약 운전이 패널에 보이는 장비의 제어 값을 바꿈
+    screen:
+    - 제어 패널 값
+    - toast
+    internal: 그 장비의 지금 값
+    expect: 현장 조작(R-LOCAL-003-3)과 같게 패널 값은 다시 불러오고 다시 불러왔다는 안내는 없음
+  approval: 승인
+  origin: 사용자 결정

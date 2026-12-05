@@ -36,6 +36,9 @@ LIMITS = {
     "underrun_rate": 0.02,        # 예산보다 2% 넘게 덜 누름
     "dup_rate": 0.05,             # 같은 절차를 다시 돈 계획이 5% 넘음
     "slow_share": 0.10,           # 2초 넘게 걸린 동작에 쓴 시간이 전체의 10% 넘음
+    "free_share_gap": 0.20,       # 규칙 밖 탐색관 몫이 AI 몫의 30% 미만(반씩이 목표, D-117) — 0.5 − 0.2
+    "free_drop_rate": 0.50,       # 규칙 밖 탐색관 의심 중 인용 검사로 버린 것이 절반 넘음(화면을 잘못 읽음)
+    "stall_s": 60.0,              # 한 동작 사이가 60초 넘게 빔 — 느린 동작이 아니라 컴퓨터 절전·멈춤 의심(2026-12-05, 35분 빈 구간이 절전이었음)
 }
 
 
@@ -43,6 +46,8 @@ def phase(cid: str | None) -> str:
     cid = cid or ""
     if cid.startswith("CH-W"):
         return "무작위 누르기"
+    if cid.startswith("CH-F"):
+        return "AI 규칙 밖"
     if re.match(r"^(FA\d+-)?CH-A\d", cid) or cid.startswith("FA"):
         return "AI 설계"
     if cid.endswith(":A") or cid.endswith(":B"):
@@ -61,6 +66,7 @@ def audit(run_dir: Path) -> tuple[dict, list[str]]:
     why = collections.defaultdict(collections.Counter)
     seqs: dict[str, list] = collections.defaultdict(list)
     open_t, t_first, t_last, prev_t, prev_cid = 0.0, None, None, None, None
+    stalls: list[tuple[str, float]] = []   # (계획 이름, 빈 초) — 절전·멈춤 의심, 느린 동작·새 창 시간에서 뺌
     if steps_f.exists():
         with _open(steps_f) as f:
             for line in f:
@@ -77,7 +83,9 @@ def audit(run_dir: Path) -> tuple[dict, list[str]]:
                     t_last = t
                     if prev_t is not None:
                         dt = t - prev_t
-                        if cid != prev_cid:
+                        if dt > LIMITS["stall_s"]:
+                            stalls.append((cid or "", dt))
+                        elif cid != prev_cid:
                             open_t += dt
                         elif dt > 2.0:
                             slow_n[p] += 1
@@ -100,6 +108,8 @@ def audit(run_dir: Path) -> tuple[dict, list[str]]:
     budget = (led.get("budget") or {}).get("actions") or 0
     acted = c.get("actions") or 0
     span = (t_last - t_first) if (t_first is not None and t_last is not None) else 0.0
+    stall_t = sum(d for _, d in stalls)
+    span -= stall_t   # 절전·멈춤으로 빈 시간은 실제로 돈 시간에서 뺌
     calls = led.get("calls") or []
     roles = collections.Counter(x.get("role") for x in calls)
     cost = sum(x.get("total_cost_usd") or 0 for x in calls)
@@ -127,17 +137,33 @@ def audit(run_dir: Path) -> tuple[dict, list[str]]:
         flags.append(f"같은 절차를 다시 돈 계획 {dup}/{len(fixed)}")
     if span and sum(slow_t.values()) / span > LIMITS["slow_share"]:
         flags.append(f"2초 넘게 걸린 동작에 {sum(slow_t.values()):.0f}초(전체 {span:.0f}초의 {sum(slow_t.values()) / span:.0%})")
+    if stalls:
+        flags.append(f"동작 사이가 {LIMITS['stall_s']:.0f}초 넘게 빈 곳 {len(stalls)}번, 모두 {stall_t / 60:.0f}분 — 컴퓨터 절전·멈춤 의심"
+                     f"(가장 긴 것 {max(d for _, d in stalls) / 60:.0f}분, 계획 {max(stalls, key=lambda x: x[1])[0]}). 걸린 시간을 말할 때 이 시간은 뺄 것")
     failed = {k: v for k, v in (c.get("ai_failed") or {}).items() if v}
     if failed:
         flags.append(f"AI 호출이 끝내 실패: {failed}")
     if c.get("explore_stopped"):
         flags.append(f"탐색이 중간에 멈춤: {c['explore_stopped']}")
+    fr = (led.get("outside") or {}).get("free")   # 규칙 밖 탐색관(D-117)
+    if fr is not None:
+        ai_n = tot["AI 설계"] + tot["AI 규칙 밖"]
+        if ai_n >= 100 and tot["AI 규칙 밖"] / ai_n < 0.5 - LIMITS["free_share_gap"]:
+            flags.append(f"규칙 밖 탐색관이 AI 몫의 {tot['AI 규칙 밖'] / ai_n:.0%}만 누름({tot['AI 규칙 밖']}/{ai_n}) — 반씩이 목표. 탐색 계획을 거의 안 냈는지 라운드 기록을 볼 것")
+        n_s = (fr.get("kept") or 0) + (fr.get("dropped_by_citation") or 0)
+        if n_s >= 4 and (fr.get("dropped_by_citation") or 0) / n_s > LIMITS["free_drop_rate"]:
+            flags.append(f"규칙 밖 탐색관 의심 {n_s}개 중 {fr['dropped_by_citation']}개가 인용 검사로 버려짐 — 화면 변화 지도를 잘못 읽는지 볼 것(free_hunt.json)")
+        if fr.get("skipped_over_cap"):
+            flags.append(f"규칙 밖 탐색관 의심 중 재현 상한(10개)을 넘어 재현 안 한 것 {fr['skipped_over_cap']}개")
+        if acted and (fr.get("reviewed_steps") or 0) < acted * 0.95:
+            flags.append(f"규칙 밖 탐색관이 본 단계 {fr.get('reviewed_steps')}개 < 누른 수 {acted} — 지도가 모든 단계를 덮지 못함")
 
     info = {"run_id": led.get("run_id"), "arm": led.get("arm"), "budget": budget, "acted": acted, "seconds": c.get("seconds"),
             "phases": {p: {"actions": tot[p], "setup": setup[p], "errors": err[p], "noop": noop[p], "slow": slow_n[p],
                            "slow_s": round(slow_t[p]), "top_errors": why[p].most_common(3)} for p in tot},
-            "window_open_s": round(open_t), "windows": len(seqs), "dup": dup, "relations": dict(rel_res),
-            "calls": dict(roles), "cost_api_equiv": round(cost, 3), "stopped": led.get("stopped")}
+            "window_open_s": round(open_t), "windows": len(seqs), "stall_n": len(stalls), "stall_s": round(stall_t), "dup": dup, "relations": dict(rel_res),
+            "calls": dict(roles), "cost_api_equiv": round(cost, 3), "stopped": led.get("stopped"),
+            "free": (led.get("outside") or {}).get("free")}
     return info, flags
 
 
@@ -151,6 +177,7 @@ def render(info: dict, flags: list[str]) -> str:
                  f"{x['noop']} ({x['noop'] / a:.0%}) | {x['slow']}번 {x['slow_s']}초 |")
     L += ["", f"- 계획(새 창) {info['windows']}개, 계획 사이 시간 약 {info['window_open_s']}초(새 창 열기와 그사이 AI 호출 포함) · 같은 절차 다시 돈 계획 {info['dup']}개 · "
               f"두 길 비교 {info['relations'] or '없음'}",
+          f"- 절전·멈춤 의심(동작 사이 {LIMITS['stall_s']:.0f}초 넘게 빔) {info.get('stall_n', 0)}번 {info.get('stall_s', 0)}초 — 위 시간 계산에서 뺌",
           f"- AI 호출 {info['calls'] or '없음'}(API 환산 약 ${info['cost_api_equiv']}, 실제 청구 아님) · 멈춘 이유: {info['stopped']}", ""]
     L += ["**살펴볼 것**", ""] + ([f"- {f}" for f in flags] or ["- 없음"]) + [""]
     return "\n".join(L)

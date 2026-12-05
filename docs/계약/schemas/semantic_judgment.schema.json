@@ -1,58 +1,63 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "의미 판정관 출력",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "judgments"
-  ],
-  "properties": {
-    "judgments": {
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "의미 판정관 출력",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "judgments"
+ ],
+ "properties": {
+  "judgments": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "candidate_id",
+     "verdict",
+     "rule_ids",
+     "evidence_ids",
+     "reason"
+    ],
+    "properties": {
+     "candidate_id": {
+      "type": "string"
+     },
+     "verdict": {
+      "enum": [
+       "defect",
+       "intended",
+       "ambiguous"
+      ]
+     },
+     "rule_ids": {
       "type": "array",
       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "candidate_id",
-          "verdict",
-          "rule_ids",
-          "evidence_ids",
-          "reason"
-        ],
-        "properties": {
-          "candidate_id": {
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "defect",
-              "intended",
-              "ambiguous"
-            ]
-          },
-          "rule_ids": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1
-          },
-          "evidence_ids": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1
-          },
-          "reason": {
-            "type": "string"
-          },
-          "known_id": {
-            "type": "string",
-            "description": "이미 정한 알려진 결함과 같은 것이면 그 ID(K-…)"
-          }
-        }
-      }
+       "type": "string"
+      },
+      "minItems": 1
+     },
+     "evidence_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1
+     },
+     "reason": {
+      "type": "string"
+     },
+     "known_id": {
+      "type": "string",
+      "description": "이미 정한 알려진 결함과 같은 것이면 그 ID(K-…)"
+     },
+     "quote": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "defect일 때: 안내 글에서 뜻이 틀린 부분을 글자 그대로 옮긴 짧은 조각(재현·짝짓기가 이 조각만 봄, 2026-12-02)"
+     }
     }
+   }
   }
+ }
 }

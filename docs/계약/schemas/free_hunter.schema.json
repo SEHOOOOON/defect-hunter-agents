@@ -1,0 +1,136 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "규칙 밖 탐색관 출력(D-117)",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "suspicions",
+  "charters"
+ ],
+ "properties": {
+  "suspicions": {
+   "type": "array",
+   "maxItems": 12,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "map_id",
+     "evidence_id",
+     "symptom",
+     "expectation",
+     "reason",
+     "question_key"
+    ],
+    "properties": {
+     "map_id": {
+      "type": "string"
+     },
+     "evidence_id": {
+      "type": "string"
+     },
+     "symptom": {
+      "enum": [
+       "wrong_text",
+       "no_change"
+      ]
+     },
+     "quote": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "element": {
+      "type": "string"
+     },
+     "expectation": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     },
+     "question_key": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "charters": {
+   "type": "array",
+   "minItems": 0,
+   "maxItems": 12,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "charter_id",
+     "goal",
+     "steps"
+    ],
+    "properties": {
+     "charter_id": {
+      "type": "string"
+     },
+     "goal": {
+      "type": "string"
+     },
+     "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "name"
+       ],
+       "properties": {
+        "name": {
+         "enum": [
+          "api",
+          "apply",
+          "apply_nowait",
+          "building_off",
+          "clock_advance",
+          "clock_set",
+          "group_create",
+          "group_delete",
+          "hist_filter",
+          "local_power",
+          "local_temp",
+          "pick_state",
+          "quick_power",
+          "reboot",
+          "refresh",
+          "room_temp",
+          "schedule_create",
+          "schedule_delete",
+          "schedule_toggle",
+          "select_card",
+          "set_fail",
+          "set_fan",
+          "set_lock",
+          "set_mode",
+          "set_power",
+          "setup_clear_error",
+          "setup_error",
+          "setup_gateway",
+          "setup_role",
+          "state_filter",
+          "switch_unit",
+          "temp_down",
+          "temp_up",
+          "toggle_multi",
+          "wait"
+         ]
+        },
+        "args": {
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

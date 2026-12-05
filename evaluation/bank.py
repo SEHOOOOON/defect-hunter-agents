@@ -31,11 +31,13 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from hunter import oracle  # noqa: E402
+from hunter import engine, oracle  # noqa: E402
 from hunter.explore import validate_charter  # noqa: E402
-from hunter.vccs import Vccs  # noqa: E402
 
-CLEAN = ROOT / "target/clean_v2/virtual-controller.html"  # 고친 판 v2(D-56)
+# 평가 틀의 정상판(2026-12-02, D-105): v2 본 평가는 v2 바탕 페이지. v1 본 평가의 고친 판은 CLEAN_V1(태그 p3-v1-final에서 그대로 재현).
+# 조작·판정은 hunter.engine이 판을 보고 고름(v2 표시가 있으면 v2 조작·v1+v2 판정, 없으면 v1과 똑같이)
+CLEAN_V1 = ROOT / "target/clean_v2/virtual-controller.html"  # 고친 판 v2(D-56) — 이름의 'v2'는 v1 본 평가 때의 두 번째 고친 판이라는 뜻
+CLEAN = ROOT / "target/v2_base/virtual-controller.html"
 HINT_WORDS = re.compile(r"bug|inject|defect|mutant|mutation|fault|seeded|planted|결함|버그|주입|변형|오류\s*심|심은", re.I)
 COMMENT = re.compile(r"//|/\*|\*/|<!--")
 TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[가-힣]+")
@@ -74,8 +76,8 @@ def hint_check(clean: str, variant: str) -> list[str]:
 def observe(browser, target: Path, steps: list[dict], expect: dict) -> dict:
     """steps를 새 창에서 실행하고, 기대한 증상이 보이는지 봅니다."""
     rules = oracle.load_rules()
-    v = Vccs(browser, target).open()
-    ctx = oracle.Ctx()
+    v = engine.open_vccs(browser, target)
+    ctx = engine.new_ctx(target)
     toasts, hit, errors = [], None, []
     try:
         for i, s in enumerate(steps):
@@ -85,7 +87,7 @@ def observe(browser, target: Path, steps: list[dict], expect: dict) -> dict:
                 continue
             toasts += [t["text"] for t in rec["toasts"]]
             if expect["kind"] == "value" and hit is None:
-                viol, _, _ = oracle.evaluate(rules, rec, ctx)
+                viol, _, _ = engine.evaluate(rules, rec, ctx)
                 m = [x for x in viol if x["rule_id"] == expect["rule_id"] and x["field"] == expect["field"]]
                 if m:
                     hit = {"step": i, "device": m[0]["device"], "expected": str(m[0]["expected"]), "actual": str(m[0]["actual"])[:120]}
