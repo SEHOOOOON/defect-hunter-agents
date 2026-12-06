@@ -4,7 +4,7 @@
 
 - `matrix <quick|merged>`   : 실행 목록을 만들어 GitHub 출력 두 줄(matrix=…, ai_matrix=…)로 찍음. 계획 파일 evaluation/plans/클라우드.json도 씀.
                               quick = 빠른 확인(고친 판 v2에 '탐색 중 AI 미호출' 1번), merged = 본 평가(사본 n장, v2 판 4n + 2번·v1 판 4n + 6번),
-                              rehearsal = 리허설(봉인 안 쓰는 연습 사본 2장 + 고친 판, 7,000동작 8번, D-80)
+                              rehearsal = 리허설(v2: 결함 없는 판 'AI 미호출' 2번 + 결함 8개 연습 사본·결함 없는 판 'AI 호출' 1번씩, 7,000동작 4번, D-132)
 - `check <실행 폴더>`         : 일 하나가 끝난 뒤 실패 규칙(분석 계획 v2 4절)으로 보고, 실패면 종료 코드 1(GitHub의 '실패한 일 다시 돌리기'가 그 일만 다시 돌림)
 - `collect <내려받은 폴더> <quick|merged>` : 일마다 내려받은 기록(run-<일>)을 runs/<일>로 옮기고 계획 파일에 '끝남'·'실패'를 적음.
                               공개 저장소의 사본 판 경로(boards/…)는 채점용 봉인 경로(p3-sealed/targets/…)로 바꿈
@@ -61,8 +61,10 @@ def jobs_for(kind: str) -> list[dict]:
         # 'AI 미호출' 5번(큰 연습 사본은 씨앗 3개로 다수결까지), 'AI 호출' 3번. 채점은 '결함 하나 되돌린 판'이 있는 이 컴퓨터에서
         # v2(2026-12-06 새벽 사용자 결정 D-124): 잠그기 전 확인을 겸함 — 결함 없는 v2 판 'AI 미호출' 씨앗 1·2·3(새 읽기 방식으로 잘못된 신고 0인지)
         # + v2 바탕 연습 사본 2장·결함 없는 판 'AI 호출' 1번씩(바뀐 AI 설정의 첫 실제 확인, 리허설을 잠금 앞으로 당김)
-        rows = [("K", "code_only", "clean", 1), ("K", "code_only", "clean", 2), ("K", "code_only", "clean", 3),
-                ("A", "ai_team", "MP-01", 1), ("A", "ai_team", "MP-02", 1), ("A", "ai_team", "clean", 1)]
+        # 2026-12-06 저녁 사용자 '3번은 너무 많다, 2번씩'(D-132): 'AI 미호출'은 결함 없는 판 씨앗 1·2, 'AI 호출'은 결함 없는 판(그 방식의
+        # 잘못된 신고를 아직 끝까지 확인한 적 없음)과 결함 8개 연습 사본(MP-01, AI가 실제로 찾는지)만. 결함 2개 연습 사본(MP-02)은 뺌
+        rows = [("K", "code_only", "clean", 1), ("K", "code_only", "clean", 2),
+                ("A", "ai_team", "clean", 1), ("A", "ai_team", "MP-01", 1)]
         return [{"job": f"{p}-{g}-{s}", "group": g, "arm": arm, "budget": 7000, "seed": s, "run_id": None, "status": "대기",
                  "target": "clean" if g == "clean" else f"{PRACTICE}/{g}/virtual-controller.html"} for p, arm, g, s in rows]
     raise SystemExit(f"실행 종류는 quick, smoke, merged 또는 rehearsal: {kind}")
