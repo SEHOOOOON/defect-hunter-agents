@@ -1,0 +1,88 @@
+{
+ "made": "2026-12-06T01:02:31+00:00",
+ "kind": "cloud-rehearsal",
+ "ai_cap_usd": null,
+ "jobs": [
+  {
+   "job": "K-clean-1",
+   "group": "clean",
+   "arm": "code_only",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-clean-1",
+   "status": "끝남",
+   "target": "clean",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 2,
+    "exec_errors": 226,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-clean-2",
+   "group": "clean",
+   "arm": "code_only",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": "K-clean-2",
+   "status": "끝남",
+   "target": "clean",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 4,
+    "exec_errors": 219,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "K-clean-3",
+   "group": "clean",
+   "arm": "code_only",
+   "budget": 7000,
+   "seed": 3,
+   "run_id": "K-clean-3",
+   "status": "끝남",
+   "target": "clean",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 1,
+    "exec_errors": 223,
+    "cost_usd": 0
+   }
+  },
+  {
+   "job": "A-MP-01-1",
+   "group": "MP-01",
+   "arm": "ai_team",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-MP-01-1",
+   "status": "실패",
+   "target": "evaluation/practice_merged_v2/MP-01/virtual-controller.html",
+   "fail_reason": "원장 없음(일이 중단되어 기록이 안 끝남)"
+  },
+  {
+   "job": "A-MP-02-1",
+   "group": "MP-02",
+   "arm": "ai_team",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-MP-02-1",
+   "status": "실패",
+   "target": "evaluation/practice_merged_v2/MP-02/virtual-controller.html",
+   "fail_reason": "원장 없음(일이 중단되어 기록이 안 끝남)"
+  },
+  {
+   "job": "A-clean-1",
+   "group": "clean",
+   "arm": "ai_team",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": null,
+   "status": "실패",
+   "target": "clean",
+   "fail_reason": "기록을 내려받지 못함(일이 시작되지 않았거나 올리기 실패)"
+  }
+ ]
+}
