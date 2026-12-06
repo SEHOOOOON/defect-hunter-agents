@@ -333,7 +333,7 @@ def run(plan_path: Path, only: str | None, max_jobs: int | None, skip_freeze: bo
             err = why or err
         if rc != 0 or not ledger.exists() or why:
             finish(plan_path, job["job"], status="실패(처음부터 다시)", run_id=run_id, error=err,
-                   fail_reason=why or (err if rc == -1 else f"종료 코드 {rc}" if rc != 0 else "원장 없음"),
+                   fail_reason=why or (err if rc == -1 else f"종료 코드 {rc}" if rc != 0 else "결과 기록 파일 없음"),
                    tries=job.get("tries", 0) + 1)
             fails_in_row += 1
             # 2026-11-29: 일 하나가 실패해도 다음 일로 넘어감(평가 전체가 서지 않게). 두 번 연달아 실패하면 사용량 한도 같은

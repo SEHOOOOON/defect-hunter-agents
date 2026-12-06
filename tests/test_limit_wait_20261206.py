@@ -13,6 +13,7 @@ LIMIT = "You've hit your 5-hour limit · resets 7:50pm (UTC)"
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch, tmp_path):
     monkeypatch.setattr(cr, "STOPPED", None)
+    monkeypatch.setattr(cr, "STOPPED_AT", None)
     monkeypatch.setattr(cr, "WAITS", [])
     monkeypatch.delenv("DH_AI_STEP_END", raising=False)
     monkeypatch.setattr(cr, "REMAINING_EST_S", 120 * 60)
@@ -58,6 +59,7 @@ def test_마감_안에_못_깨면_AI를_멈추고_뒤_호출은_부르지_않음
     calls = _fake(monkeypatch, [{"is_error": True, "result": LIMIT}])
     so, log = cr.call("규칙 밖 탐색관", tmp_path / "p.md", "입력", {})
     assert so is None and len(calls) == 1 and _reset == [] and cr.STOPPED and "hit your" in cr.STOPPED
+    assert cr.STOPPED_AT and cr.STOPPED_AT.endswith("Z")   # 다시 돌리기가 초기화 시각을 셀 기준(2026-12-06 부작용 점검)
     assert cr.failed_calls(log["calls"]) == {"규칙 밖 탐색관": 1}
     so2, log2 = cr.call("의미 판정관", tmp_path / "p.md", "입력", {})
     assert so2 is None and len(calls) == 1 and log2["calls"][0]["result"].startswith("구독 한도로 AI 멈춤")

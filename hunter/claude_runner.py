@@ -50,6 +50,7 @@ RESET_MARGIN_S = 300           # 초기화 뒤 5분 더
 UNKNOWN_WAIT_S = 1800          # 초기화 시각을 못 읽으면 30분 뒤 다시
 MAX_WAITS_PER_CALL = 3         # 한 호출에서 기다리기는 3번까지(그래도 한도면 멈춤)
 STOPPED: str | None = None     # 한도로 AI를 멈춘 이유(한도 문구 그대로)
+STOPPED_AT: str | None = None  # 멈춘 시각(UTC, 2026-12-06 부작용 점검: 다시 돌리기가 일이 끝난 시각 대신 이 시각으로 초기화를 셈)
 REMAINING_EST_S = 120 * 60     # 깨어난 뒤 남은 일에 드는 시간 어림(초). 반복 코드가 남은 동작 수로 고쳐 넣음(2026-12-06 보완)
 WAKE_MARGIN_S = 10 * 60        # 어림이 틀릴 때를 위한 여유
 WAITS: list[dict] = []         # 기다린 기록(원장 counts.ai_waits)
@@ -250,7 +251,7 @@ def _call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
 
 def _on_limit(role: str, text: str, waits: int) -> str | None:
     """한도 오류면 기다리거나('wait') 이 실행의 AI를 멈춤('stop'). 한도가 아니면 None."""
-    global STOPPED
+    global STOPPED, STOPPED_AT
     wait_s = limit_wait_s(text)
     if wait_s is None:
         return None
@@ -261,6 +262,7 @@ def _on_limit(role: str, text: str, waits: int) -> str | None:
         time.sleep(wait_s)
         return "wait"
     STOPPED = msg
+    STOPPED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     print(f"  구독 한도({msg}) → 마감 안에 초기화되지 않아 이 실행의 AI를 멈춤({role}). 클라우드는 초기화 뒤 이 일을 다시 돌림", flush=True)
     return "stop"
 

@@ -202,7 +202,7 @@ def main(argv=None) -> int:
     for r in a.runs:
         d = Path(r)
         if not (d / "ledger.json").exists():
-            out.append(f"## {d.name} — 원장 없음(실패한 실행)\n")
+            out.append(f"## {d.name} — 결과 기록 파일(ledger.json) 없음: 중간에 끊긴 실행\n")
             total_flags += 1
             continue
         info, flags = audit(d)

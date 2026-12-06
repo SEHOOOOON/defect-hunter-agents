@@ -93,8 +93,8 @@ def judge(run_dir: Path) -> tuple[str, str | None, dict | None]:
     rc_f = run_dir / "exit_code"
     rc = int(rc_f.read_text(encoding="utf-8").strip() or -1) if rc_f.exists() else None
     if not ledger.exists():
-        why = ("시간 상한 넘음(원장 없음)" if rc == 124 else
-               "원장 없음" + (f"(종료 코드 {rc})" if rc is not None else "(일이 중단되어 기록이 안 끝남)"))
+        why = ("시간 상한 넘음(결과 기록 파일 없음)" if rc == 124 else
+               "결과 기록 파일 없음" + (f"(종료 코드 {rc})" if rc is not None else "(일이 중단되어 기록이 안 끝남)"))
         return "실패", why, None
     led = json.loads(ledger.read_text(encoding="utf-8"))
     if rc is None:   # 2026-12-06 보완: 종료 코드 파일이 없으면 일이 중간에 끊긴 것(취소·강제 종료) — 원장이 있어도 완주로 보지 않음
@@ -110,7 +110,8 @@ def cmd_check(run_dir: str) -> int:
     print(f"{Path(run_dir).name}: {status}" + (f" — {why}" if why else ""))
     msg = run_eval.limit_message(led) if led else None
     if status != "끝남" and msg:   # 다시돌리기.yml이 '실패한 단계' 기록에서 한도 문구와 초기화 시각을 읽음(2026-12-06 보완)
-        print(f"구독 한도 문구: {msg}")
+        at = ((led or {}).get("counts") or {}).get("ai_stopped_at")
+        print(f"구독 한도 문구: {msg}" + (f" (멈춘 시각 {at})" if at else ""))
     return 0 if status == "끝남" else 1
 
 

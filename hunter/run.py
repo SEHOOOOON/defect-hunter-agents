@@ -313,6 +313,7 @@ def main(argv=None) -> int:
                    "explore_stopped": ex.stopped, "late_errors": late_errors,
                    "detector_errors": sum(n for h, n in ex.hints.items() if h.startswith(("감지기 오류", "감지기 일부 멈춤"))),
                    "ai_stopped": claude_runner.STOPPED,   # 구독 한도로 AI를 멈춘 이유(한도 문구 그대로, 2026-12-06 보완)
+                   "ai_stopped_at": claude_runner.STOPPED_AT,   # 멈춘 시각(UTC). 다시 돌리기가 초기화 시각을 셀 기준
                    "ai_waits": list(claude_runner.WAITS),   # 구독 한도로 기다린 기록(D-126). seconds에는 기다린 시간도 들어 있음
                    "seconds": round(time.time() - t0, 1)},
         "coverage": cov,

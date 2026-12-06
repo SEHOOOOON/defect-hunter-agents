@@ -40,11 +40,13 @@ jobs:
           lim = re.compile(r"hit your|usage limit|limit reached", re.I)
           rs = re.compile(r"resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:\(([^)]+)\))?", re.I)
           ts = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
+          st = re.compile(r"멈춘 시각 (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
           now = time.time()
           line = [l for l in open("failed.log", encoding="utf-8", errors="replace") if lim.search(l) and rs.search(l)]
           if not line:
               print(45 * 60); raise SystemExit
-          l = line[-1]; m = rs.search(l); t0 = ts.search(l)
+          # 기준 시각: 원장의 '멈춘 시각'(한도가 난 때)을 먼저, 없으면 그 줄의 기록 시각(일이 끝난 때)
+          l = line[-1]; m = rs.search(l); t0 = st.search(l) or ts.search(l)
           base = datetime.strptime(t0.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp() if t0 else now
           tz = timezone.utc
           name = (m.group(4) or "UTC").strip()
@@ -61,6 +63,9 @@ jobs:
           target = cur.replace(hour=h % 24, minute=mm % 60, second=0, microsecond=0)
           if target <= cur:
               target += timedelta(days=1)
+          # 한도 창은 5시간 → 기준 뒤 5시간 10분보다 먼 초기화는 기준 앞에 이미 지난 것(일이 끝난 시각이 기준이면 생김) → 바로 다시
+          if target - cur > timedelta(hours=5, minutes=10):
+              target -= timedelta(days=1)
           w = int(target.timestamp() + 300 - now)
           print(min(max(w, 60), 20400))
           PY

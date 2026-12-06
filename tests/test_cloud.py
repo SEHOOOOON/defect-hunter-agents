@@ -40,13 +40,13 @@ def test_모으기는_끝남_실패를_적고_판_경로를_봉인_경로로(mon
     _ledger(dl / "run-A-MN-01-1", ai_failed={"탐색 설계관": 1})  # 탐색 AI 호출 실패 → 실패
     (dl / "run-A-MN-01-1" / "exit_code").write_text("0")
     (dl / "run-K-clean-1").mkdir()
-    (dl / "run-K-clean-1" / "exit_code").write_text("124")  # 시간 상한, 원장 없음
+    (dl / "run-K-clean-1" / "exit_code").write_text("124")  # 시간 상한, 결과 기록 파일 없음
     cloud.cmd_collect(str(dl), "merged")
     plan = json.loads((root / "evaluation" / "plans" / "클라우드.json").read_text(encoding="utf-8"))
     st = {j["job"]: (j["status"], j.get("fail_reason")) for j in plan["jobs"]}
     assert st["K-MN-01-1"] == ("끝남", None)
     assert st["A-MN-01-1"][0] == "실패" and "탐색 설계관" in st["A-MN-01-1"][1]
-    assert st["K-clean-1"] == ("실패", "시간 상한 넘음(원장 없음)")
+    assert st["K-clean-1"] == ("실패", "시간 상한 넘음(결과 기록 파일 없음)")
     assert plan["jobs"][0]["target"] == "p3-sealed/targets/MN-01/virtual-controller.html"
     assert (root / "runs" / "K-MN-01-1" / "ledger.json").exists()
 

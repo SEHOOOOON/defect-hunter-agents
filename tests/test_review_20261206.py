@@ -133,3 +133,16 @@ def test_재부팅이_고장을_지우면_잡고_사이에_고장_풀기가_있�
 def test_마무리_단계_오류가_있으면_실패():
     led = {"counts": {"late_errors": ["기준 밖 검토: KeyError: 'x'"]}, "calls": [], "budget": {"actions": 0}}
     assert "마무리 단계 오류" in run_eval.failure_reason(led)
+
+
+def test_한도로_멈춘_실행의_판단_줄에_멈춘_시각이_남음(tmp_path, capsys):
+    # 2026-12-06 부작용 점검: 다시 돌리기가 일이 끝난 시각을 기준으로 초기화를 세면, 그 사이 이미 지난 초기화를 내일로 읽어
+    # 5시간 40분을 헛되이 기다렸음 → 판단 줄에 멈춘 시각을 남기고 다시 돌리기가 그것을 기준으로 씀
+    _run_dir(tmp_path / "r", 1.0, ai_stopped="You've hit your 5-hour limit · resets 7:50pm (UTC)")
+    p = tmp_path / "r" / "ledger.json"
+    led = json.loads(p.read_text(encoding="utf-8"))
+    led["counts"]["ai_stopped_at"] = "2026-12-06T18:00:00Z"
+    p.write_text(json.dumps(led), encoding="utf-8")
+    assert cloud.cmd_check(str(tmp_path / "r")) == 1
+    out = capsys.readouterr().out
+    assert "구독 한도 문구: You've hit your 5-hour limit · resets 7:50pm (UTC) (멈춘 시각 2026-12-06T18:00:00Z)" in out
