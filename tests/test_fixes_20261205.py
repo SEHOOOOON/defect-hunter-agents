@@ -97,7 +97,7 @@ def test_v2_selection_or_shown_change_clears_pressed():
     oracle.update_pressed(step("v2:quick_power", [4], [4, 1]), ctx)
     assert ctx.pressed == set()
     ctx.pressed = {"mode"}
-    oracle.update_pressed(step("v2:quick_power", [4, 1], [4, 1]), ctx)   # 같은 선택이면 편집이 남음
+    oracle.update_pressed(step("v2:pick_state", [4, 1], [4, 1]), ctx)   # 현황 칸 고르기는 같은 선택이면 편집이 남음
     assert ctx.pressed == {"mode"}
     oracle.update_pressed(step("v2:clock_advance", [1], [1], [_d(1)], [_d(1, fan="HIGH")]), ctx)
     assert ctx.pressed == set()

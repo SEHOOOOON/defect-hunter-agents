@@ -296,6 +296,7 @@ def main(argv=None) -> int:
                    "unsupported_rules": len(ex.unsupported), "common_rule_actions": common_used,
                    "cut_candidates": len(cut), "ai_failed": claude_runner.failed_calls(calls),
                    "explore_stopped": ex.stopped,
+                   "ai_waits": list(claude_runner.WAITS),   # 구독 한도로 기다린 기록(D-126). seconds에는 기다린 시간도 들어 있음
                    "seconds": round(time.time() - t0, 1)},
         "coverage": cov,
         "stopped": stopped,

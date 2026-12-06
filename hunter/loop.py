@@ -153,6 +153,9 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
         if ex.stopped:  # 판을 연달아 열지 못함 등(2026-11-29): AI를 더 부르지 않음
             stopped = ex.stopped
             break
+        if claude_runner.STOPPED:  # 구독 한도로 AI를 멈춤(2026-12-06, D-126): 남은 라운드를 돌지 않고 끝냄 → 실행 '실패' → 클라우드가 초기화 뒤 다시
+            stopped = f"구독 한도로 AI 멈춤({claude_runner.STOPPED[:80]})"
+            break
         left = budget - ex.n_actions
         if left <= 0:
             stopped = "예산 다 씀"

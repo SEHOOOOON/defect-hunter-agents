@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -34,6 +35,63 @@ FORBIDDEN_ARGS = {"--bare", "--dangerously-skip-permissions"}
 
 class ClaudeCallError(Exception):
     pass
+
+
+# ── 구독 한도(2026-12-06 사용자 결정 D-126) ─────────────────────────────────────────────
+# 한도 오류가 나면 초기화 시각 + 5분까지 기다렸다가 같은 호출을 다시 함(탐색은 그 자리에서 이어 감).
+# 기다려도 정해 둔 마감(환경 변수 DH_AI_WAIT_UNTIL, 유닉스 초 — 클라우드 일 시간 한도) 안에 끝나지 않으면
+# 이 실행의 AI를 멈춤(STOPPED): 뒤 호출은 부르지 않고 실패로 남기며, 반복은 다음 라운드에서 끝냄 → 실행은 '실패'가 되고
+# 클라우드 '다시 돌리기'가 초기화 뒤 그 일만 처음부터 다시 돌림. 예전에는 한도 뒤에도 라운드마다 실패 호출을 되풀이했음
+# (12-06 리허설 두 번째 시도: 8~24라운드 동안 누르기 0번·실패 18번).
+LIMIT_RE = re.compile(r"hit your [^.\n]{0,30}limit|usage limit|limit reached", re.I)
+RESET_RE = re.compile(r"resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:\(([^)]+)\))?", re.I)
+RESET_MARGIN_S = 300           # 초기화 뒤 5분 더
+UNKNOWN_WAIT_S = 1800          # 초기화 시각을 못 읽으면 30분 뒤 다시
+MAX_WAITS_PER_CALL = 3         # 한 호출에서 기다리기는 3번까지(그래도 한도면 멈춤)
+STOPPED: str | None = None     # 한도로 AI를 멈춘 이유(한도 문구 그대로)
+WAITS: list[dict] = []         # 기다린 기록(원장 counts.ai_waits)
+
+
+def limit_wait_s(text: str, now: float | None = None) -> int | None:
+    """한도 오류 문구면 다시 부르기까지 기다릴 초, 아니면 None. 예: "You've hit your 5-hour limit · resets 7:50pm (UTC)"."""
+    from datetime import datetime, timedelta, timezone
+    if not text or not LIMIT_RE.search(text):
+        return None
+    m = RESET_RE.search(text)
+    if not m:
+        return UNKNOWN_WAIT_S
+    now = time.time() if now is None else now
+    tzname = (m.group(4) or "").strip()
+    tz = None
+    if tzname.upper() in ("UTC", "GMT"):
+        tz = timezone.utc
+    elif tzname:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(tzname)
+        except Exception:  # noqa: BLE001 — 시간대 자료가 없으면 이 컴퓨터 시간대로 봄
+            tz = None
+    cur = datetime.fromtimestamp(now, tz) if tz else datetime.fromtimestamp(now).astimezone()
+    h, mm, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+    if ap:
+        h = h % 12 + (12 if ap == "pm" else 0)
+    if h > 23 or mm > 59:
+        return UNKNOWN_WAIT_S
+    target = cur.replace(hour=h, minute=mm, second=0, microsecond=0)
+    if target <= cur:
+        target += timedelta(days=1)
+    wait = int((target - cur).total_seconds()) + RESET_MARGIN_S
+    return wait if wait <= 5 * 3600 + 2 * RESET_MARGIN_S else UNKNOWN_WAIT_S   # 5시간 창보다 길면 잘못 읽은 것
+
+
+def _may_wait(wait_s: int) -> bool:
+    until = os.environ.get("DH_AI_WAIT_UNTIL")
+    if not until:
+        return True     # 이 컴퓨터: 마감 없음
+    try:
+        return time.time() + wait_s <= float(until)
+    except ValueError:
+        return False
 
 
 def _sha12(text: str) -> str:
@@ -101,7 +159,14 @@ def call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
     """
     prompt_text = Path(system_prompt_path).read_text(encoding="utf-8")
     records = []
-    for attempt in (1, 2):
+    if STOPPED:
+        records.append({"role": role, "prompt_version": _sha12(prompt_text), "model": model, "attempt": 1, "seconds": 0,
+                        "input_tokens": 0, "output_tokens": 0, "cache_creation_tokens": 0, "cache_read_tokens": 0,
+                        "total_cost_usd": None, "num_turns": None, "result": "구독 한도로 AI 멈춤(부르지 않음)", "stderr": ""})
+        return None, {"calls": records}
+    attempt, waits = 0, 0
+    while attempt < 2:
+        attempt += 1
         with tempfile.TemporaryDirectory(prefix="dh_call_") as work:
             args = build_args(prompt_text, schema, model, max_turns)
             t0 = time.time()
@@ -125,6 +190,11 @@ def call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
             rec["result"] = f"JSON 아님(종료 코드 {proc.returncode})"
             rec["stdout_head"] = proc.stdout.strip()[:300]
             records.append(rec)
+            hit = _on_limit(role, proc.stdout + "\n" + proc.stderr, waits)
+            if hit == "wait":
+                records.pop()   # 한도로 못 한 시도는 호출로 세지 않음(기다린 기록은 WAITS → 원장 counts.ai_waits)
+                attempt, waits = attempt - 1, waits + 1
+                continue
             break
         u = out.get("usage") or {}
         rec.update(input_tokens=u.get("input_tokens", 0), output_tokens=u.get("output_tokens", 0),
@@ -136,11 +206,36 @@ def call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
         if out.get("is_error") or so is None:
             rec["result"] = "형식 오류" if not out.get("is_error") else f"오류: {str(out.get('result'))[:200]}"
             records.append(rec)
+            if out.get("is_error"):
+                hit = _on_limit(role, f"{out.get('result')}\n{proc.stderr}", waits)
+                if hit == "wait":
+                    records.pop()   # 위와 같음
+                    attempt, waits = attempt - 1, waits + 1   # 기다린 뒤 같은 시도를 다시(시도 수에 안 셈)
+                    continue
+                if hit == "stop":
+                    break
             continue
         rec["result"] = "성공"
         records.append(rec)
         return so, {"calls": records}
     return None, {"calls": records}
+
+
+def _on_limit(role: str, text: str, waits: int) -> str | None:
+    """한도 오류면 기다리거나('wait') 이 실행의 AI를 멈춤('stop'). 한도가 아니면 None."""
+    global STOPPED
+    wait_s = limit_wait_s(text)
+    if wait_s is None:
+        return None
+    msg = next((ln.strip() for ln in text.splitlines() if LIMIT_RE.search(ln)), text.strip()[:200])[:200]
+    if waits < MAX_WAITS_PER_CALL and _may_wait(wait_s):
+        WAITS.append({"role": role, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seconds": wait_s, "message": msg})
+        print(f"  구독 한도({msg}) → {wait_s // 60}분 기다렸다가 같은 호출을 다시 함({role})", flush=True)
+        time.sleep(wait_s)
+        return "wait"
+    STOPPED = msg
+    print(f"  구독 한도({msg}) → 마감 안에 초기화되지 않아 이 실행의 AI를 멈춤({role}). 클라우드는 초기화 뒤 이 일을 다시 돌림", flush=True)
+    return "stop"
 
 
 def failed_calls(records: list[dict]) -> dict[str, int]:

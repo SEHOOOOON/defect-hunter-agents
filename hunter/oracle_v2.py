@@ -800,12 +800,21 @@ def _schedule_effect(step, b, a, name, args, out, ctx):
             out.append(("R-SCH-007-2", None, "history", "송풍·제습이라 설정 온도는 적용 안 함", hd[-120:], ""))
     if fired and online:   # R-SCH-009-1 알림 숫자
         texts = " / ".join(_toasts(step))
+        # 2026-12-06(GitHub 리허설 결함 없는 판 잘못된 신고 2건): 이름이 같은 예약 둘이 한 번에 돌면 이름만으로는 어느 안내가
+        # 어느 예약 것인지 모름 → 이름별로 기대 숫자 묶음과 안내 숫자 묶음을 맞춰 보고, 기대 묶음에 없는 안내만 신고
+        by_name: dict = {}
         for nm, ap, sk, ids in counts:
-            if not ids:
-                continue
-            m = re.search(rf"예약 '{re.escape(nm)}' 실행: (\d+)대 적용(?:, (\d+)대 건너뜀)?", texts)
-            if m and (int(m.group(1)) != ap or int(m.group(2) or 0) != sk):
-                out.append(("R-SCH-009-1", None, "toast", f"{ap}대 적용, {sk}대 건너뜀", m.group(0), nm))
+            if ids:
+                by_name.setdefault(nm, []).append((ap, sk))
+        for nm, want in by_name.items():
+            left = list(want)
+            for m in re.finditer(rf"예약 '{re.escape(nm)}' 실행: (\d+)대 적용(?:, (\d+)대 건너뜀)?", texts):
+                got = (int(m.group(1)), int(m.group(2) or 0))
+                if got in left:
+                    left.remove(got)
+                elif left:
+                    ap, sk = left.pop(0)
+                    out.append(("R-SCH-009-1", None, "toast", f"{ap}대 적용, {sk}대 건너뜀", m.group(0), nm))
 
 
 def api_checks(step, b, a) -> list[tuple]:

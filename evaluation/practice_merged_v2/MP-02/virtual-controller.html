@@ -5278,10 +5278,23 @@
       const realToast = window.showToast;
       window.showToast = (m, w) => msgs.push([m, w]);
       try { origApply(); } finally { window.showToast = realToast; }
+      const busyChanged = busy.filter(id => CONTROL.some(k => before.get(id)[k] !== dev(id)[k]));
       busy.forEach(id => Object.assign(dev(id), before.get(id)));   // 처리 중인 장비는 이번 적용에서 뺌
       const skipNote = busyNote(busy);
       const changed = ids.filter(id => !busy.includes(id) && CONTROL.some(k => before.get(id)[k] !== dev(id)[k]));
-      if (!changed.length) { msgs.forEach(([m, w]) => realToast(m + skipNote, w)); return; }
+      if (!changed.length) {
+        if (busyChanged.length) {
+          // 바뀔 장비가 처리 중·재부팅 중인 장비뿐 → 아무것도 적용 안 됨(2026-12-06 GitHub 리허설 결함 없는 판이 찾음: 원래 적용 코드가 그 장비에
+          // 넣은 값을 되돌리고도 화면·저장·패널을 다시 맞추지 않아 카드가 '운전'으로 남고 '1대 … 적용되었습니다'가 떴음)
+          saveStateToLocalStorage();
+          if (typeof syncPanelFromSelectedDevice === 'function') syncPanelFromSelectedDevice();
+          refresh();
+          const blockNote0 = msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + m).join('');
+          realToast(`적용할 장비가 없습니다.${skipNote}${blockNote0}`, true);
+          return;
+        }
+        msgs.forEach(([m, w]) => realToast(m + skipNote, w)); return;
+      }
       const jobs = changed.map(id => { const d = dev(id); const after = {}; CONTROL.forEach(k => { after[k] = d[k]; d[k] = before.get(id)[k]; }); return { id, after }; });
       // 원래 적용 코드가 '명령 후' 값을 이미 저장했으므로, 명령 전 값으로 되돌린 것을 다시 저장(처리 중 새로고침 → 명령 취소, 3차 답 14).
       // 2026-12-03 '처리 중 새로고침' 순서 시험이 찾음: 새로고침하면 처리 중이던 명령이 반영돼 있었음
@@ -6390,10 +6403,19 @@
       const msgs = [], realToast = window.showToast;
       window.showToast = (m, w) => msgs.push([m, w]);
       try { window.__v2origApply(); } finally { window.showToast = realToast; }
+      const busyChanged = busy.filter(id => CONTROL.some(k => before.get(id)[k] !== dev(id)[k]));
       busy.forEach(id => Object.assign(dev(id), before.get(id)));
       const skipNote = window.__v2busyNote(busy);   // 처리 중·재부팅 중을 나눠 부름(U-20)
       const changed = ids.filter(id => !busy.includes(id) && CONTROL.some(k => before.get(id)[k] !== dev(id)[k]));
-      if (!changed.length) { msgs.forEach(([m, w]) => realToast(m + skipNote, w)); return; }
+      if (!changed.length) {
+        if (busyChanged.length) {   // 화면 모드와 같음(2026-12-06): 바뀔 장비가 바쁜 장비뿐 → 아무것도 적용 안 됨, 화면·패널을 되돌린 값으로
+          if (typeof syncPanelFromSelectedDevice === 'function') syncPanelFromSelectedDevice();
+          I().refresh();
+          const blockNote0 = msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + m).join('');
+          return realToast(`적용할 장비가 없습니다.${skipNote}${blockNote0}`, true);
+        }
+        msgs.forEach(([m, w]) => realToast(m + skipNote, w)); return;
+      }
       const sets = changed.map(id => { const d = dev(id), b0 = before.get(id), set = {};
         CONTROL.forEach(k => { if (b0[k] !== d[k]) set[k] = d[k]; });
         Object.assign(d, b0);   // 화면 값은 되돌리고 서버 값으로 다시 그림
@@ -6405,8 +6427,9 @@
         // 서버에서 이미 처리 중이라 거부된 장비(화면이 아직 '처리 중'을 받기 전에 누른 경우)는 '뺀 장비'로 알림(답 1)
         const busyLate = rs.map((r, i) => [r, sets[i][0]]).filter(([r]) => r.status === 409 && r.body && r.body.error && r.body.error.code === 'BUSY').map(([, id]) => id);
         const bad = rs.map((r, i) => [r, sets[i][0]]).filter(([r, id]) => r.status !== 202 && !busyLate.includes(id));
-        const note2 = (skipNote || busyLate.length) ? ` 처리 중이라 뺀 장비: ${busy.concat(busyLate).map(name).join(', ')}.` : '';
-        if (!ok.length) return realToast(bad.length ? `적용하지 못했습니다: ${errMsg(bad[0][0])}${note2}` : `처리 중인 장비라 적용할 수 없습니다.${note2}`, true);
+        // 처리 중·재부팅 중을 나눠 부름(2026-12-05 사용자 결정 U-20·D-120 ⑦을 서버 모드에도, D-124)
+        const note2 = (skipNote || busyLate.length) ? window.__v2busyNote(busy.concat(busyLate)) : '';
+        if (!ok.length) return realToast(bad.length ? `적용하지 못했습니다: ${errMsg(bad[0][0])}${note2}` : `${window.__v2busyWhy(busyLate) || '처리 중'}인 장비라 적용할 수 없습니다.${note2}`, true);
         // 결과 기다리기(최대 5초)
         const t0 = Date.now(); let res = [];
         for (;;) {

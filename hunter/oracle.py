@@ -306,6 +306,17 @@ def transition_checks(step: dict, ctx: Ctx) -> list[tuple]:
     return out
 
 
+def _quick_power_applied(step: dict, sel_a: list) -> bool:
+    """v2 바로 켜기가 '적용'까지 갔는지(페이지 v2QuickPower: 그룹을 고른 뒤 applyPanelCommands를 부르고, 적용은 모든 길에서
+    패널 대기값을 장비 상태로 다시 맞춤). 그룹이 비었거나 고른 장비가 모두 처리 중·재부팅 중이면 적용 전에 멈춰 편집이 남음."""
+    texts = " ".join(t.get("text", "") for t in (step.get("toasts") or []) if isinstance(t, dict))
+    if not sel_a or "그룹에 장비가 없습니다" in texts or "그룹을 고르세요" in texts:
+        return False
+    v2 = ((step.get("before") or {}).get("internal") or {}).get("v2") or {}
+    busy = set(v2.get("processing") or []) | set(v2.get("rebooting") or [])
+    return any(i not in busy for i in sel_a)
+
+
 def update_pressed(step: dict, ctx: Ctx) -> None:
     """누른 값 기억: 패널 단추는 더하고, 대기값을 장비 상태로 다시 맞추는 동작은 지움.
     2026-11-29(검수): 전이 검사 안에 있으면 검사가 이상한 상태에서 멈출 때 기억이 갱신되지 않아 다음 적용 판정이 어긋남 → 따로 늘 함."""
@@ -323,6 +334,8 @@ def update_pressed(step: dict, ctx: Ctx) -> None:
         sel_b, sel_a = b.get("selected") or [], a.get("selected") or []
         if name in RESYNC_IF_SELECTION_CHANGED and sel_b != sel_a:
             ctx.pressed = set()   # v2 현황판 고르기·바로 켜기: 카드를 다시 고르는 것과 같아 패널 대기값을 다시 맞춤
+        elif name == "v2:quick_power" and _quick_power_applied(step, sel_a):
+            ctx.pressed = set()   # 2026-12-06: 바로 켜기는 선택이 같아도 '적용'을 거쳐 패널 대기값을 다시 맞춤(GitHub 리허설 잘못된 신고)
         elif name in RESYNC_IF_SHOWN_CHANGED:
             bd = {d["id"]: d for d in b.get("devices") or []}
             ad = {d["id"]: d for d in a.get("devices") or []}
