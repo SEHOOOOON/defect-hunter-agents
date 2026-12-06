@@ -185,6 +185,10 @@ def criteria(plan: Path, more: list[Path]) -> dict:
                  ((human.get(r["run"]) or {}).get(r.get("issue")) or {}).get("판정") == "진짜 결함")
     out["기준 밖 정확도"] = {"정확도": round((o_ok + o_real) / len(orows), 3) if orows else None, "맞음": o_ok + o_real, "전체": len(orows),
                          "결함 없는 판 의심": o_clean, "사람 판정": "사람 판정 반영" if human else "사람 판정 전 값"}
+    # ⑤ 심지 않았는데 찾은 진짜 결함(2026-12-06 사용자 '우리가 심지 않은 것도 찾는 게 목표', D-131). 심은 결함은 실력을 재는 자이고,
+    # 이것이 실제로 얻는 것. 사람이 이슈 확인표에서 '진짜 결함'으로 본 것 중 심은 결함과 맞지 않은 신고·규칙 밖 의심·결함 없는 판 신고.
+    # 같은 버그가 여러 실행에서 나와도 한 번만 셈: 이슈 확인표의 질문 번호(같은 규칙·같은 제목끼리 묶은 것)로 셈
+    out["심지 않은 진짜 결함"] = unplanted(plan, more, arms, human)
     # ③ 이슈 확인표 한 건에 걸린 시간(평균, 분)
     t = yaml.safe_load(TIME_FILE.read_text(encoding="utf-8")) if TIME_FILE.exists() else None
     n_q = sum(len(v) for v in (human or {}).values())
@@ -203,6 +207,52 @@ def criteria(plan: Path, more: list[Path]) -> dict:
         ks = [k for k in den if k[0] in same]
         out["AI 가치"] = {"AI 호출": sum(found(ai, k) for k in ks), "AI 미호출": sum(found(code, k) for k in ks), "사본": sorted(same), "선": 1.2}
     return out
+
+
+def unplanted(plan: Path, more: list[Path], arms: dict, human: dict | None) -> dict:
+    """심지 않았는데 사람이 '진짜 결함'으로 본 것을 방식별로 셈(질문 번호 = 같은 버그 묶음). 판정 전이면 수 대신 '사람 판정 전'."""
+    # 실행 → 방식: 결과표 안의 실행(신고·결함 없는 판)에서, 그리고 실행 목록이 있으면 거기서(신고 없이 규칙 밖 의심만 낸 실행까지)
+    arm_of = {r["run"]: x for x, a in arms.items() for r in a.get("rows", [])}
+    arm_of.update({c["run"]: x for x, a in arms.items() for c in a.get("clean_fa", [])})
+    for p in [plan, *(more or [])]:
+        if Path(p).exists():
+            arm_of.update({j["run_id"]: j.get("arm") for j in json.loads(Path(p).read_text(encoding="utf-8")).get("jobs", []) if j.get("run_id")})
+    hit = {(r["run"], r["issue"]) for a in arms.values() for r in a.get("rows", []) if r["status"] in ("찾음", "중복")}
+    judged = lambda run, i: ((human or {}).get(run) or {}).get(i)  # noqa: E731
+    pending = human is None or any(
+        (r.get("defect") is None and not r["status"].startswith("알려진") and not judged(r["run"], r["issue"]))
+        for x, a in arms.items() if x != "baseline_tc" for r in a.get("rows", [])) or any(
+        not judged(c["run"], i) for a in arms.values() for c in a.get("clean_fa", []) for i in c.get("ids", []))
+    real, no_q = {"ai_team": set(), "code_only": set()}, 0
+    for run, d in (human or {}).items():
+        for i, v in (d or {}).items():
+            if (run, i) in hit or not isinstance(v, dict) or v.get("판정") != "진짜 결함" or arm_of.get(run) not in real:
+                continue
+            real[arm_of[run]].add(v.get("질문") or f"{run}/{i}")   # 질문 번호가 없는 옛 판정은 신고마다 셈
+            no_q += not v.get("질문")
+    ai, code = real["ai_team"], real["code_only"]
+    return {"AI 호출": len(ai), "AI 미호출": len(code), "둘 다": len(ai & code), "AI 호출만": len(ai - code),
+            "AI 미호출만": len(code - ai), "전체": len(ai | code), "사람 판정": "사람 판정 전" if pending else "사람 판정 반영",
+            "질문 번호 없음": no_q}
+
+
+def unplanted_lines(c: dict) -> list[str]:
+    """결과 보고서 맨 위 줄: 심지 않았는데 찾은 진짜 결함(이 팀이 실제로 얻는 것)."""
+    u = c.get("심지 않은 진짜 결함")
+    L = ["## 심지 않았는데 찾은 진짜 결함(이 팀이 실제로 얻는 것)", "",
+         "- 심은 결함(아래 합격 기준)은 실력을 재는 자이고, 이 수가 실제로 얻는 것입니다. 시험 문제판·결함 없는 판에서 나온 신고 중 "
+         "심은 결함과 맞지 않았는데 사람이 이슈 확인표에서 '진짜 결함'으로 본 것입니다. 같은 버그가 여러 실행에서 나와도 한 번만 셉니다(이슈 확인표의 질문 하나 = 하나)."]
+    if not u:
+        return L + ["- 아직 셀 수 없음", ""]
+    if u["사람 판정"] != "사람 판정 반영":
+        return L + ["- 아직 사람 판정 전(이슈 확인표를 다 적은 뒤에 셈)", ""]
+    L.append(f"- **모두 {u['전체']}개** — 'AI 호출'이 찾은 것 {u['AI 호출']}개, 'AI 미호출'이 찾은 것 {u['AI 미호출']}개 "
+             f"(둘 다 {u['둘 다']} · AI 호출만 {u['AI 호출만']} · AI 미호출만 {u['AI 미호출만']})")
+    if u.get("질문 번호 없음"):
+        L.append(f"- 그중 {u['질문 번호 없음']}건은 질문 번호가 없는 옛 판정이라 신고마다 셈(같은 버그를 두 번 셌을 수 있음)")
+    if c.get("찾기 v2"):
+        L.append("- 'AI 호출'은 사본마다 3번, 'AI 미호출'은 1번 돌렸으므로 두 수를 같은 조건의 비교로 읽지 않습니다(D-109: 'AI 호출'이 실제로 쓸 도구, 'AI 미호출'은 대조군).")
+    return L + [""]
 
 
 def criteria_lines(c: dict) -> list[str]:
@@ -317,7 +367,7 @@ def main(argv=None) -> int:
     b = build(plan, more)
     try:
         b["criteria"] = criteria(plan, more)
-        crit = criteria_lines(b["criteria"])
+        crit = unplanted_lines(b["criteria"]) + criteria_lines(b["criteria"])
     except Exception as e:  # noqa: BLE001 — 판정 실패가 보고서 전체를 막지 않게
         crit = ["## 실무 합격 기준 판정", "", f"- 판정을 만들지 못함: {type(e).__name__}: {e}", ""]
     text = render(b, plan.name)

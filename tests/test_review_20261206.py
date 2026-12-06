@@ -146,3 +146,32 @@ def test_한도로_멈춘_실행의_판단_줄에_멈춘_시각이_남음(tmp_pa
     assert cloud.cmd_check(str(tmp_path / "r")) == 1
     out = capsys.readouterr().out
     assert "구독 한도 문구: You've hit your 5-hour limit · resets 7:50pm (UTC) (멈춘 시각 2026-12-06T18:00:00Z)" in out
+
+
+# ── 심지 않았는데 찾은 진짜 결함(2026-12-06 사용자 '심지 않은 것도 찾는 게 목표', D-131) ─────────────────────
+
+def _arms():
+    row = lambda run, i, st, d=None: {"run": run, "issue": i, "status": st, "defect": d}  # noqa: E731
+    return {"ai_team": {"rows": [row("A1", "I-1", "찾음", "D1"), row("A1", "I-2", "심은 결함 아님"), row("A2", "I-9", "심은 결함 아님")],
+                        "clean_fa": [{"run": "AC", "ids": ["I-5"]}]},
+            "code_only": {"rows": [row("K1", "I-3", "심은 결함 아님")], "clean_fa": []}}
+
+
+def test_심지_않은_진짜_결함은_질문_번호로_한_번만_세고_방식별로_나눔(tmp_path):
+    plan = tmp_path / "p.json"
+    plan.write_text(json.dumps({"jobs": [{"run_id": "A1", "arm": "ai_team"}, {"run_id": "A2", "arm": "ai_team"},
+                                         {"run_id": "AC", "arm": "ai_team"}, {"run_id": "K1", "arm": "code_only"}]}), encoding="utf-8")
+    human = {"A1": {"I-2": {"판정": "진짜 결함", "질문": 1}, "I-1": {"판정": "진짜 결함", "질문": 9}},   # I-1은 심은 결함과 맞음 → 안 셈
+             "A2": {"I-9": {"판정": "진짜 결함", "질문": 1}},                                         # 같은 질문 → 한 번
+             "AC": {"I-5": {"판정": "진짜 결함", "질문": 2}},                                         # 결함 없는 판에서 찾은 진짜 버그
+             "K1": {"I-3": {"판정": "진짜 결함", "질문": 1}}}
+    u = final_report.unplanted(plan, [], _arms(), human)
+    assert (u["AI 호출"], u["AI 미호출"], u["둘 다"], u["AI 호출만"], u["AI 미호출만"], u["전체"]) == (2, 1, 1, 1, 0, 2)
+    assert u["사람 판정"] == "사람 판정 반영"
+    lines = "\n".join(final_report.unplanted_lines({"심지 않은 진짜 결함": u}))
+    assert "모두 2개" in lines and "'AI 호출'이 찾은 것 2개" in lines
+    # 판정 안 한 신고가 남으면 수를 내지 않음
+    del human["K1"]
+    u2 = final_report.unplanted(plan, [], _arms(), human)
+    assert u2["사람 판정"] == "사람 판정 전"
+    assert "사람 판정 전" in "\n".join(final_report.unplanted_lines({"심지 않은 진짜 결함": u2}))

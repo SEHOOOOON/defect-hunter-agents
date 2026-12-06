@@ -163,7 +163,8 @@ def unblind(plan: Path) -> int:
         if not a:
             continue
         for i in g["items"]:
-            human.setdefault(i["run"], {})[i["issue"]] = a
+            # 질문 번호를 같이 남김: 같은 버그가 여러 실행에서 나와도 결과 보고서가 한 번만 셈(2026-12-06, D-131)
+            human.setdefault(i["run"], {})[i["issue"]] = {**a, "질문": q} if isinstance(a, dict) else a
             n += 1
     sample = {f"{s['run']}/{s['issue']}": (smp or {}).get(k) or (smp or {}).get(str(k))
               for k, s in enumerate(key["sample"], 1) if (smp or {}).get(k) or (smp or {}).get(str(k))}
