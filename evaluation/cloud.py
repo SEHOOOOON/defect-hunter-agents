@@ -97,16 +97,38 @@ def judge(run_dir: Path) -> tuple[str, str | None, dict | None]:
                "원장 없음" + (f"(종료 코드 {rc})" if rc is not None else "(일이 중단되어 기록이 안 끝남)"))
         return "실패", why, None
     led = json.loads(ledger.read_text(encoding="utf-8"))
-    if rc not in (0, None):
+    if rc is None:   # 2026-12-06 보완: 종료 코드 파일이 없으면 일이 중간에 끊긴 것(취소·강제 종료) — 원장이 있어도 완주로 보지 않음
+        return "실패", "종료 코드 없음(일이 중간에 끊김)", led
+    if rc != 0:
         return "실패", ("시간 상한 넘음" if rc == 124 else f"종료 코드 {rc}"), led
     why = run_eval.failure_reason(led)
     return ("실패", why, led) if why else ("끝남", None, led)
 
 
 def cmd_check(run_dir: str) -> int:
-    status, why, _ = judge(Path(run_dir))
+    status, why, led = judge(Path(run_dir))
     print(f"{Path(run_dir).name}: {status}" + (f" — {why}" if why else ""))
+    msg = run_eval.limit_message(led) if led else None
+    if status != "끝남" and msg:   # 다시돌리기.yml이 '실패한 단계' 기록에서 한도 문구와 초기화 시각을 읽음(2026-12-06 보완)
+        print(f"구독 한도 문구: {msg}")
     return 0 if status == "끝남" else 1
+
+
+def _tries(dl_dir: Path, job: str) -> list[tuple[int, Path]]:
+    """일 하나의 시도별 내려받은 폴더(시도 번호 순). 결과물 이름은 run-<일>.try<시도>(2026-12-06 보완: 예전엔 run-<일> 하나를
+    시도마다 덮어써서, 한도로 멈춘 앞 시도의 원장과 사용량이 사라졌음). 옛 이름 run-<일>은 시도 0으로 봄."""
+    out = []
+    for p in dl_dir.glob(f"run-{job}*"):
+        rest = p.name[len(f"run-{job}"):]
+        if rest == "":
+            out.append((0, p))
+        elif rest.startswith(".try") and rest[4:].isdigit():
+            out.append((int(rest[4:]), p))
+    return sorted(out)
+
+
+def _cost(led: dict | None) -> float:
+    return round(sum(c.get("total_cost_usd") or 0 for c in (led or {}).get("calls") or []), 3)
 
 
 def cmd_collect(dl: str, kind: str) -> int:
@@ -115,18 +137,25 @@ def cmd_collect(dl: str, kind: str) -> int:
     runs = ROOT / "runs"
     runs.mkdir(exist_ok=True)
     for j in jobs:
-        src, dst = dl_dir / f"run-{j['job']}", runs / j["job"]
-        if src.exists():
-            if dst.exists():   # 앞 시도의 폴더가 있으면 옆으로 옮기고 새로 내려받은 것을 씀(2026-12-05 전체 점검 C6:
-                n = 1          # 예전엔 옛 실패 폴더가 남아 새 결과를 가렸음)
+        dst = runs / j["job"]
+        tries = _tries(dl_dir, j["job"])
+        earlier = []
+        for k, (n_try, src) in enumerate(tries):
+            if dst.exists():   # 앞 시도(또는 이 컴퓨터의 옛 폴더)는 옆으로 옮기고 가장 나중 시도를 씀(2026-12-05 전체 점검 C6)
+                n = 1
                 while dst.with_name(f"{dst.name}.이전{n}").exists():
                     n += 1
                 shutil.move(str(dst), str(dst.with_name(f"{dst.name}.이전{n}")))
             shutil.move(str(src), str(dst))
+            if k < len(tries) - 1:   # 앞 시도의 상태·사용량은 기록으로 남김(사용량은 합계에 더함, AGENTS 3절)
+                st, why0, led0 = judge(dst)
+                earlier.append({"try": n_try, "status": st, "fail_reason": why0, "cost_usd": _cost(led0)})
         gz = dst / "steps.jsonl.gz"
         if gz.exists() and not (dst / "steps.jsonl").exists():
             with gzip.open(gz, "rb") as fi, open(dst / "steps.jsonl", "wb") as fo:
                 shutil.copyfileobj(fi, fo)
+        if earlier:
+            j["earlier"] = earlier
         if j["target"].startswith(BOARDS + "/"):
             j["target"] = "p3-sealed/targets/" + j["target"][len(BOARDS) + 1:]  # 채점은 봉인 폴더의 정답을 봄
         if not dst.exists():
@@ -138,8 +167,10 @@ def cmd_collect(dl: str, kind: str) -> int:
             j["fail_reason"] = why
         if led:
             j["summary"] = {"actions": led["counts"]["actions"], "confirmed": led["counts"]["confirmed"],
-                            "exec_errors": led["counts"].get("exec_errors"),
-                            "cost_usd": round(sum(c.get("total_cost_usd") or 0 for c in led["calls"]), 3)}
+                            "exec_errors": led["counts"].get("exec_errors"), "cost_usd": _cost(led),
+                            "ai_waits": len(led["counts"].get("ai_waits") or [])}
+        if earlier:   # 이 일 전체가 쓴 사용량 = 앞 시도들 + 마지막 시도(앞 시도에서 쓴 것도 버리지 않고 셈)
+            j["cost_all_tries_usd"] = round(sum(e["cost_usd"] for e in earlier) + (j.get("summary") or {}).get("cost_usd", 0), 3)
     PLAN.parent.mkdir(parents=True, exist_ok=True)  # 공개 저장소에는 옛 계획 폴더가 없음(2026-11-29 클라우드 빠른 확인이 찾음)
     PLAN.write_text(json.dumps({"made": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": f"cloud-{kind}",
                                 "ai_cap_usd": None, "jobs": jobs}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -148,6 +179,8 @@ def cmd_collect(dl: str, kind: str) -> int:
     for j in jobs:
         if j["status"] != "끝남":
             print(f"  실패 {j['job']}: {j.get('fail_reason')}")
+        if j.get("earlier"):
+            print(f"  다시 돈 일 {j['job']}: 앞 시도 {len(j['earlier'])}번(사용량 합계 API 환산 약 ${j.get('cost_all_tries_usd', 0)}, 실제 청구 아님)")
     return 0
 
 

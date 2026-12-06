@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import jsonschema
@@ -131,6 +132,7 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
     from hunter import free_hunt
     fh = free_hunt.FreeHunter(ex, log) if free and engine.is_v2(str(ex.target)) else None
     ex.free = fh
+    t_start = time.time()   # 공통 앞부분부터 잼(동작당 걸린 초 어림, 2026-12-06)
     used = {"designer": 0, "free": 0}
     prompt, schema_path = designer_files(ex.target)
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
@@ -149,6 +151,11 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
         log(f"  비교 틀 묶음(프로그램): {len(rr)}개(어긋남 {sum(x.get('result') == '어긋남' for x in rr)}) · 누르기 {ex.n_actions - n0}번")
     no_new = 0
     stopped = "라운드 상한"
+    # 2026-12-06 보완(탐색·AI 점검): 탐색에 쓰는 호출이 (다시 부른 뒤에도) 실패하면 그 실행은 이미 '실패'(분석 계획 v2 4절)이므로
+    # AI를 더 부르지 않고 바로 끝냄(사용량 아낌). 예전엔 규칙 밖 탐색관이 실패하면 매 라운드 같은 호출만 되풀이했음.
+    # 호출은 성공했는데 계획을 비우거나 거의 안 낸 것은 연달아 2번일 때만 그만둠(예전엔 한 번이면 그만둠)
+    d_empty = f_low = 0
+    t_loop = t_start
     for r in range(2, max_rounds + 1):
         if ex.stopped:  # 판을 연달아 열지 못함 등(2026-11-29): AI를 더 부르지 않음
             stopped = ex.stopped
@@ -157,6 +164,8 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
             stopped = f"구독 한도로 AI 멈춤({claude_runner.STOPPED[:80]})"
             break
         left = budget - ex.n_actions
+        # 구독 한도 때 기다릴지 정할 '남은 일' 어림(동작당 걸린 초는 AI 부르는 시간 포함, 2026-12-06 보완)
+        claude_runner.set_remaining(left, (time.time() - t_loop) / max(1, ex.n_actions))
         if left <= 0:
             stopped = "예산 다 씀"
             break
@@ -174,8 +183,14 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
             got = ex.n_actions - n0
             used["free"] += got
             fh.actions += got
-            if got < 10 and not fh.last_failed:   # 호출 실패로 계획이 없던 것은 '할 일 없음'이 아님(2026-12-05 A4)
-                fh.exhausted = True   # 누를 계획을 거의 안 냄 → 다시 안 부름(남은 몫은 탐색 설계관이 씀)
+            f_low = f_low + 1 if (got < 10 and not fh.last_failed) else 0   # 호출 실패는 '할 일 없음'이 아님(2026-12-05 A4)
+            if f_low >= 2:
+                fh.exhausted = True   # 두 번 연달아 누를 계획을 거의 안 냄 → 다시 안 부름(남은 몫은 탐색 설계관이 씀)
+            if fh.last_failed:
+                rounds.append({"round": r, "source": "규칙 밖 탐색관", "charters": 0, "actions": got, "failed": True})
+                stopped = "규칙 밖 탐색관 호출 실패(이 실행은 실패로 셈 — AI를 더 부르지 않음)"
+                log(f"  {r}회차(AI 규칙 밖 탐색관): 호출 실패 → AI를 더 부르지 않고 끝냄")
+                break
             rounds.append({"round": r, "source": "규칙 밖 탐색관", "charters": len(chs), "actions": got,
                            "dropped_steps": len(ex.dropped) - d0, "suspicions": len(fh.kept) - k0, "map_groups_total": len(fh.shown),
                            "goals": [c.get("goal", "") for c in chs]})
@@ -186,9 +201,18 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
                                        schema, max_turns=2)
         calls += clog["calls"]
         chs = out.get("charters") if isinstance(out, dict) else None
-        if not isinstance(chs, list) or not chs:
-            stopped = "탐색 설계관 응답 없음(형식 오류)"
+        if out is None:   # 호출 실패(다시 부른 뒤에도) → 실행은 이미 '실패'. 더 부르지 않음
+            stopped = (f"구독 한도로 AI 멈춤({claude_runner.STOPPED[:80]})" if claude_runner.STOPPED
+                       else "탐색 설계관 응답 없음(호출 실패)")
             break
+        if not isinstance(chs, list) or not chs:   # 호출은 됐는데 계획이 비었음 → 한 번은 다시 부름, 연달아 2번이면 끝
+            d_empty += 1
+            rounds.append({"round": r, "source": "탐색 설계관", "charters": 0, "actions": 0, "empty": True})
+            if d_empty >= 2:
+                stopped = "탐색 설계관이 연달아 2번 빈 계획을 냄"
+                break
+            continue
+        d_empty = 0
         try:
             jsonschema.validate(out, schema)
             schema_ok = True

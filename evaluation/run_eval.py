@@ -261,14 +261,34 @@ LIMIT_TAG = "구독 한도"
 MIN_ACTED_SHARE = 0.95   # 합격 기준 4절 '유효': 예정 동작의 95% 이상 누름
 
 
+def limit_message(led: dict | None) -> str | None:
+    """원장에 남은 구독 한도 문구(초기화 시각 포함) — 없으면 None. 한도로 멈춘 이유(counts.ai_stopped)를 먼저 보고, 없으면 실패 호출의
+    결과·응답 앞부분·오류 출력에서 찾음(2026-12-06 보완: 예전엔 결과 글만 봐서, JSON이 아닌 응답의 한도 문구를 못 봤음)."""
+    c = (led or {}).get("counts") or {}
+    if c.get("ai_stopped"):
+        return str(c["ai_stopped"])[:200]
+    for x in (led or {}).get("calls") or []:
+        if x.get("result") == "성공":
+            continue
+        for k in ("result", "stdout_head", "stderr"):
+            t = str(x.get(k) or "")
+            if LIMIT_RE.search(t):
+                return t[:200]
+    return None
+
+
 def failure_reason(led: dict) -> str | None:
     """원장으로 본 실패 이유(분석 계획 v2 4절). 없으면 None."""
     c = led.get("counts") or {}
     if c.get("explore_stopped"):
         return f"탐색 멈춤: {c['explore_stopped']}"
+    if c.get("late_errors"):   # 마무리 단계(판정관·기준 밖 검토 등)가 예외로 빠짐 → 결과 일부가 없음(2026-12-06 보완)
+        return f"마무리 단계 오류: {'; '.join(c['late_errors'])[:150]}"
     bad = {r: n for r, n in (c.get("ai_failed") or {}).items() if r in EXPLORE_ROLES and n}
+    if c.get("ai_stopped") and not bad:   # 한도로 AI를 멈춘 실행은 실패 호출 기록이 없어도 '실패'(2026-12-06 보완)
+        return f"AI 호출 실패: 구독 한도로 AI 멈춤({LIMIT_TAG})"
     if bad:
-        limit = any(LIMIT_RE.search(str(x.get("result") or "")) for x in led.get("calls") or [] if x.get("result") != "성공")
+        limit = bool(limit_message(led))
         return "AI 호출 실패: " + ", ".join(f"{r} {n}번" for r, n in bad.items()) + (f"({LIMIT_TAG})" if limit else "")
     # 2026-12-05 전체 점검 C7: 합격 기준 4절의 '예정 동작 95% 이상'(예전엔 코드에 없었음). 'AI 호출'만 끝에 하는 상식 규칙 확인은 뺌
     budget = (led.get("budget") or {}).get("actions") or 0

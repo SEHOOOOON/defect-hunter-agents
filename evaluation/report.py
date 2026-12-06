@@ -169,7 +169,17 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
     tc_done = {}
     res_author = {}  # 판 → 출제 모델(시험 문제판만)
     not_done = []  # 분석 계획 v2 4절: 모든 일은 '끝남' 또는 '실패'로 결과표에 남김(빼지 않음)
+    ops = {"lost_cost": defaultdict(float), "retried": [], "waited": []}   # 운영 기록(분석 계획 v2 5-13·5-15, 2026-12-06 보완)
     for job in plan["jobs"]:
+        # 실패하거나 다시 돌려 버려진 시도가 쓴 AI 사용량(끝난 실행 합계 밖) — 예전엔 끝난 실행만 더해 사용량이 낮게 보였음
+        lost = sum(e.get("cost_usd") or 0 for e in job.get("earlier") or [])
+        if job["status"] != "끝남":
+            lost += (job.get("summary") or {}).get("cost_usd") or 0
+        ops["lost_cost"][job["arm"]] += lost
+        if job.get("earlier"):
+            ops["retried"].append(f"{job['job']}(앞 시도 {len(job['earlier'])}번)")
+        if (job.get("summary") or {}).get("ai_waits"):
+            ops["waited"].append(f"{job['job']}({job['summary']['ai_waits']}번)")
         if job["status"] != "끝남" or not job.get("run_id"):
             vname = str(job["target"]).rstrip("/").split("/")[-2] if "/" in str(job["target"]) else str(job["target"])
             arms[job["arm"]]["invalid"].add(vname)
@@ -247,7 +257,7 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
             for d in r["defects"]:
                 base = {k: x for k, x in defects_all.get((v, d["defect_id"]), d).items() if k != "first_action"}
                 t["defects"][(v, d["defect_id"])] = {**base, "found_by": ",".join(d["found_by"] or []) or None}
-    return {"plan": plan_path.name, "arms": arms, "defects_all": defects_all, "author": res_author, "not_done": not_done,
+    return {"plan": plan_path.name, "arms": arms, "defects_all": defects_all, "author": res_author, "not_done": not_done, "ops": ops,
             "merge": merge_summary(plan["jobs"])}
 
 
@@ -522,6 +532,13 @@ def extra_sections(res: dict, den: list) -> list[str]:
                  and not arms["code_only"]["defects"].get(k, {}).get("found_by")]
         L += ["", "- 탐색 중 AI 호출일 때만 찾은 결함 하나에 든 AI 사용량: " +
               (f"${arms['ai_team']['cost'] / len(share):.2f}(AI 사용량 전체 ÷ {len(share)}개)" if share else "해당 없음(AI만 찾은 결함 0개)")]
+    ops = res.get("ops") or {}
+    lost = {k: v for k, v in (ops.get("lost_cost") or {}).items() if v}
+    if lost or ops.get("retried") or ops.get("waited"):
+        L += ["", "- 운영 기록(2026-12-06 보완): " +
+              (f"실패·다시 돈 시도에 쓴 AI 사용량(위 합계 밖, API 환산) {', '.join(f'{an(k)} ${v:.2f}' for k, v in lost.items())}. " if lost else "") +
+              (f"다시 돈 일 {', '.join(ops['retried'])}. " if ops.get("retried") else "") +
+              (f"구독 한도로 기다린 실행 {', '.join(ops['waited'])} — 이 실행들의 걸린 시간에는 기다린 시간이 들어 있음." if ops.get("waited") else "")]
     L += ["", "## 8. 놓친 결함과 원인", "",
           "- 원인 4가지: " + " / ".join(MISS_NAME.values()) + ".",
           "- 다른 연구와 맞대 보기: GUITestScape(arXiv 2605.29532)의 세 칸으로는 '못 감' = 도달·유발 실패, '못 알아봄' = 감지 실패입니다. '확인에서 빠짐'·'묻힘'은 우리가 더한 단계(새 창 재현 2번, 알려진 결함 거르기) 때문에 생기는 칸입니다.",
@@ -557,6 +574,10 @@ def extra_sections(res: dict, den: list) -> list[str]:
           "- 잘못된 신고의 묶음은 사람이 `evaluation/results/사람_판정.yaml`에 적은 것을 씁니다. 사람 판정 전이면 '잠정'으로 적습니다.", "",
           "| 방식 | 묶음 | 맞은 신고 | 잘못된 신고(사람 판정) | 결론 |", "|---|---|---|---|---|"]
     groups = sorted({allk[k].get("group") for k in den})
+    v2_tiers = any(allk[k].get("area") for k in den)
+    if v2_tiers:
+        L.insert(len(L) - 3, "- v2: 잘못된 신고 0건이어도 판정 건수(맞은 신고 + 잘못된 신고)가 10건 이상일 때만 '자동 확정 후보', 5~9건은 "
+                 "'표본이 더 필요', 5건 미만은 '판단 보류'(v2 합격 기준 3절). 무인 운영을 승인한다는 뜻이 아님.")
     for x in explore:
         a = arms[x]
         runs = {r["run"] for r in a["rows"]} | {c["run"] for c in a["clean_fa"]}
@@ -568,8 +589,13 @@ def extra_sections(res: dict, den: list) -> list[str]:
                       and allk.get((r["variant"], r["defect"]), {}).get("group") == g)
             fa = sum(1 for run in runs for v in (human.get(run) or {}).values()
                      if isinstance(v, dict) and v.get("판정") == "잘못된 신고" and v.get("묶음") in (g, gname(g)))
-            verdict = "자동 등록 후보" if hit >= AUTO_MIN and fa == 0 else "사람 확인 필요"
-            note = "(잠정: 사람 판정 전)" if pending and verdict == "자동 등록 후보" else ""
+            if v2_tiers:   # v2 합격 기준 3절·분석 계획 v2판 5-10(2026-12-06 보완: 예전엔 v1의 '맞은 신고 3건'을 그대로 썼음)
+                n = hit + fa   # 판정 건수
+                verdict = ("사람 확인 필요" if fa else "자동 확정 후보" if n >= 10 else "표본이 더 필요(5~9건)" if n >= 5
+                           else "판단 보류(5건 미만)")
+            else:
+                verdict = "자동 등록 후보" if hit >= AUTO_MIN and fa == 0 else "사람 확인 필요"
+            note = "(잠정: 사람 판정 전)" if pending and verdict in ("자동 등록 후보", "자동 확정 후보") else ""
             L.append(f"| {an(x)} | {gname(g)} | {hit} | {fa} | {verdict}{note} |")
     L += ["", "## 10. 사람에게 넘어간 것(실무 부담)", "",
           "- 실무에 쓸 수 있는지 보려고 셉니다(D-50). '사람에게 넘어간 것' = 새 신고 + 안내 애매 + 규칙 밖 의심 + 규칙 질문 + 두 번 중 한 번만 일어난 후보.",

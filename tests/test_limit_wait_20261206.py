@@ -14,7 +14,8 @@ LIMIT = "You've hit your 5-hour limit · resets 7:50pm (UTC)"
 def _reset(monkeypatch, tmp_path):
     monkeypatch.setattr(cr, "STOPPED", None)
     monkeypatch.setattr(cr, "WAITS", [])
-    monkeypatch.delenv("DH_AI_WAIT_UNTIL", raising=False)
+    monkeypatch.delenv("DH_AI_STEP_END", raising=False)
+    monkeypatch.setattr(cr, "REMAINING_EST_S", 120 * 60)
     slept = []
     monkeypatch.setattr(cr.time, "sleep", lambda s: slept.append(s))
     (tmp_path / "p.md").write_text("지침", encoding="utf-8")
@@ -53,7 +54,7 @@ def test_한도면_기다렸다가_같은_호출을_다시(monkeypatch, tmp_path
 
 
 def test_마감_안에_못_깨면_AI를_멈추고_뒤_호출은_부르지_않음(monkeypatch, tmp_path, _reset):
-    monkeypatch.setenv("DH_AI_WAIT_UNTIL", str(cr.time.time() + 60))     # 1분 뒤가 마감
+    monkeypatch.setenv("DH_AI_STEP_END", str(cr.time.time() + 60))     # 1분 뒤가 일 끝
     calls = _fake(monkeypatch, [{"is_error": True, "result": LIMIT}])
     so, log = cr.call("규칙 밖 탐색관", tmp_path / "p.md", "입력", {})
     assert so is None and len(calls) == 1 and _reset == [] and cr.STOPPED and "hit your" in cr.STOPPED
@@ -72,3 +73,13 @@ def test_반복은_멈춘_뒤_다음_라운드에서_끝남(monkeypatch):
     from hunter import loop
     src = open(loop.__file__, encoding="utf-8").read()
     assert "if claude_runner.STOPPED:" in src and "구독 한도로 AI 멈춤" in src
+
+
+def test_남은_일_어림으로_기다릴지_정함(monkeypatch):
+    now = cr.time.time()
+    monkeypatch.setenv("DH_AI_STEP_END", str(now + 300 * 60))           # 일 끝까지 300분
+    cr.set_remaining(actions_left=3000, sec_per_action=0.5)            # 남은 일 25분 + 마지막 몫 30분 = 55분
+    assert cr._may_wait(200 * 60)                                      # 200 + 55 + 여유 10 ≤ 300 → 기다림
+    assert not cr._may_wait(240 * 60)                                  # 240 + 55 + 10 > 300 → 멈춤
+    cr.set_remaining(actions_left=0, sec_per_action=0.5)               # 탐색 끝, 마지막 판정만 남음
+    assert cr._may_wait(255 * 60)

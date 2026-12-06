@@ -145,6 +145,15 @@ def audit(run_dir: Path) -> tuple[dict, list[str]]:
         flags.append(f"AI 호출이 끝내 실패: {failed}")
     if c.get("explore_stopped"):
         flags.append(f"탐색이 중간에 멈춤: {c['explore_stopped']}")
+    # 2026-12-06 보완(조용한 실패 점검): 판정 코드 예외·마무리 단계 예외·구독 한도 대기를 숫자로 띄움(예전엔 단서 목록에만 묻혔음)
+    if c.get("detector_errors"):
+        flags.append(f"판정 코드가 예외로 일부 검사를 못 한 단계 {c['detector_errors']}번 — 그 단계의 위반을 놓쳤을 수 있음(단서 목록 '감지기 오류')")
+    if c.get("late_errors"):
+        flags.append(f"마무리 단계 오류: {'; '.join(c['late_errors'])[:200]}")
+    if c.get("ai_waits"):
+        flags.append(f"구독 한도로 기다림 {len(c['ai_waits'])}번(모두 {sum(w.get('seconds', 0) for w in c['ai_waits']) / 60:.0f}분) — 걸린 시간 비교에서 뺄 것")
+    if c.get("ai_stopped"):
+        flags.append(f"구독 한도로 AI 멈춤: {str(c['ai_stopped'])[:100]}")
     fr = (led.get("outside") or {}).get("free")   # 규칙 밖 탐색관(D-117)
     if fr is not None:
         ai_n = tot["AI 설계"] + tot["AI 규칙 밖"]

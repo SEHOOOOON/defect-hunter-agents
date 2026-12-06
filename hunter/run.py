@@ -200,6 +200,7 @@ def main(argv=None) -> int:
                "브라우저": f"Chromium {browser.version}", "Playwright": metadata.version("playwright"),
                "Python": platform.python_version(), "창 크기": "1440×900", "외부 글꼴": "차단(빈 응답)"}
         ex = Explorer(browser, target, rules, run_id, out, budget, holds)
+        claude_runner.CALL_LOG = out / "calls.jsonl"   # AI 호출마다 한 줄씩 바로 남김(원장이 못 써져도 사용량 기록은 남음, 2026-12-06 보완)
         calls, rounds, stopped = [], [{"round": 1, "source": a.charters}], None
         if a.charters == "ai":
             if a.no_ai:
@@ -232,10 +233,23 @@ def main(argv=None) -> int:
                                                use_known=a.target == "original")
         calls += ccalls
         sem = None
+        late_errors: list[str] = []   # 마무리 단계(판정관·상식 규칙·기준 밖 검토·규칙 밖 마지막 검토) 예외(2026-12-06 보완)
+
+        def late(name, fn, default):
+            """마무리 단계 하나가 예외를 내도 나머지와 원장 쓰기는 계속함. 예전엔 7,000동작·AI 사용량을 다 쓴 뒤 한 곳의 예외로
+            원장이 통째로 안 써졌음. 예외가 난 실행은 원장에 남겨 '실패'로 셈(run_eval.failure_reason)."""
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001
+                late_errors.append(f"{name}: {type(e).__name__}: {str(e)[:150]}")
+                log(f"  마무리 단계 오류({name}): {type(e).__name__}: {str(e)[:150]} — 이 실행은 '실패'로 셈")
+                return default
+
         if a.charters == "ai" and not a.no_judge:
-            jcalls, sem = loop.judge(out, ex, rules, run_id, log)
+            jcalls, sem = late("의미 판정관", lambda: loop.judge(out, ex, rules, run_id, log), ([], None))
             calls += jcalls
-            sfound, scalls = loop.semantic_confirm(out, ex, sem, rule_by_id, target, env, use_cause, log, run_id)
+            sfound, scalls = late("안내 문구 확인", lambda: loop.semantic_confirm(out, ex, sem, rule_by_id, target, env, use_cause, log, run_id),
+                                  ([], []))
             for x in sfound:   # 재현 스크립트가 있는 안내 문구 신고도 값 신고처럼 2번 중 2번일 때만 '찾은 것'(2026-12-05 전체 점검 A5)
                 rp = x.get("repro")
                 if rp is not None and rp.get("reproduced", 0) < 2:
@@ -246,16 +260,17 @@ def main(argv=None) -> int:
             calls += scalls
         common_used = 0
         if a.charters == "ai":  # AI가 제안·사람이 승인한 상식 규칙은 'AI 함께'에서만 씀(AI 없이 = AI가 전혀 안 들어감, D-43)
-            cfound, common_used = loop.check_common_rules(out, ex, target, run_id, log)
+            cfound, common_used = late("상식 규칙", lambda: loop.check_common_rules(out, ex, target, run_id, log), ([], 0))
             found += cfound
         outside = None
         if a.charters == "ai" and not a.no_outside:
-            ocalls, outside = loop.review_outside(out, ex, rules, target, run_id, log)  # 기준 밖 검토(D-41)
+            ocalls, outside = late("기준 밖 검토", lambda: loop.review_outside(out, ex, rules, target, run_id, log), ([], None))  # D-41
             calls += ocalls
         free_out = None
         if getattr(ex, "free", None) is not None:   # 규칙 밖 탐색관 마지막 검토·재현(D-117). 의심은 기준 밖 의심과 같이 셈
-            fcalls, free_out = ex.free.finish(out, target, run_id)
+            fcalls, free_out = late("규칙 밖 마지막 검토", lambda: ex.free.finish(out, target, run_id), ([], None))
             calls += fcalls
+        if free_out is not None:
             outside = outside or {"suspects": [], "rule_questions": []}
             outside["suspects"] = (outside.get("suspects") or []) + free_out["suspects"]
             outside["free"] = {k: v for k, v in free_out.items() if k != "suspects"}
@@ -295,7 +310,9 @@ def main(argv=None) -> int:
                    "held": dict(ex.held), "hints": sum(ex.hints.values()), "semantic_observations": len(ex.observations),
                    "unsupported_rules": len(ex.unsupported), "common_rule_actions": common_used,
                    "cut_candidates": len(cut), "ai_failed": claude_runner.failed_calls(calls),
-                   "explore_stopped": ex.stopped,
+                   "explore_stopped": ex.stopped, "late_errors": late_errors,
+                   "detector_errors": sum(n for h, n in ex.hints.items() if h.startswith(("감지기 오류", "감지기 일부 멈춤"))),
+                   "ai_stopped": claude_runner.STOPPED,   # 구독 한도로 AI를 멈춘 이유(한도 문구 그대로, 2026-12-06 보완)
                    "ai_waits": list(claude_runner.WAITS),   # 구독 한도로 기다린 기록(D-126). seconds에는 기다린 시간도 들어 있음
                    "seconds": round(time.time() - t0, 1)},
         "coverage": cov,

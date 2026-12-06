@@ -366,6 +366,18 @@ def action_checks(step: dict, ctx: CtxV2) -> list[tuple]:
             want = d0["status"] if (blocked or i in nr) else ("OPERATION" if args["on"] else "STOP")
             if d1["status"] != want:
                 out.append(("R-GRP-005-2" if blocked else "R-GRP-005-1", i, "status", want, d1["status"], f"그룹 일괄 {'켜기' if args['on'] else '끄기'}"))
+    if name == "quick_power" and (role == "VIEWER" or not b["internal"]["gateway_online"]):
+        # R-GRP-005-2: 보기 전용·통신이 끊긴 동안에는 일괄 켜기·끄기가 전부 막힘(2026-12-06 판정 점검 5: 예전엔 검사가 없었음).
+        # 처리 중·재부팅 중 장비는 앞 명령이 끝나며 바뀔 수 있어 뺌
+        busy = set(bv.get("processing", [])) | set(bv.get("rebooting", []))
+        for i in bd:
+            if i in busy:
+                continue
+            for f in CONTROL:
+                if ad[i].get(f) != bd[i].get(f):
+                    out.append(("R-GRP-005-2", i, f, bd[i].get(f), ad[i].get(f),
+                                "보기 전용이라 일괄 막힘" if role == "VIEWER" else "통신이 끊겨 일괄 막힘"))
+                    break
     if name == "building_off" and role == "ADMIN" and b["internal"]["gateway_online"] and bv.get("processing"):
         # 끌 명령을 보낸 순간 아직 처리 중이던 앞 명령이 있을 때만(누르기 직전에 끝난 명령은 취소할 것이 없음, 명령 기록으로 봄)
         nj = _new_jobs(b, a)
@@ -497,14 +509,17 @@ def action_checks(step: dict, ctx: CtxV2) -> list[tuple]:
     if name == "reboot":
         i = int(args["dev_id"])
         if i not in bv.get("rebooting", []):
-            ctx.reboot[i] = (time.time(), dict(bd[i]), False)
+            # 누를 때 처리 중이던 장비는 늦게 도착한 명령이 값을 바꿀 수 있어 끝난 뒤 값을 견주지 않음(2026-12-06 판정 점검 3)
+            ctx.reboot[i] = (time.time(), dict(bd[i]), i in bv.get("processing", []))
         if ad[i]["status"] != bd[i]["status"]:
             out.append(("R-LOCAL-004-2", i, "status", bd[i]["status"], ad[i]["status"], "재부팅 중에도 운전 상태 그대로"))
     if name == "refresh":   # 페이지 모드에서 새로고침하면 재부팅 타이머가 없어짐(3차 답 14와 같은 성격) → 시간 재기 멈춤
         ctx.reboot.clear()
     tm = a.get("timing") or {}
     for i, (t0, pre, clocked) in list(ctx.reboot.items()):   # 재부팅 끝 검사(시간·값)
-        if name in ("clock_advance", "clock_set"):
+        if name in ("clock_advance", "clock_set", "setup_gateway", "setup_error", "setup_clear_error"):
+            # 시계 이동·통신 끊기/잇기·고장 넣기/풀기가 재부팅 사이에 있으면 '재부팅 전 값'이 기준이 아님 → 끝난 뒤 값을 견주지 않음
+            # (통신·고장 쪽은 2026-12-06 판정 점검 3: 예전엔 복구 규칙으로 정지가 된 것을 '운전이어야'로 잘못 신고할 수 있었음)
             ctx.reboot[i] = (t0, pre, True)
             clocked = True
         # 시간은 페이지가 남긴 재부팅 시작·끝 시각으로 잼(2026-12-01: 판정 순간의 컴퓨터 시각은 느릴 때·기록 다시 대어 보기에서 틀어짐)
@@ -525,9 +540,14 @@ def action_checks(step: dict, ctx: CtxV2) -> list[tuple]:
         if rb and any(j["id"] == i and j["result"] == "DONE" and j["done"] is not None and j["done"] >= rb["start"] for j in _jobs(a)):
             continue   # 재부팅 사이·뒤에 다른 명령(건물 전체 끄기 등)이 적용됨 → 재부팅 전 값과 견주지 않음
         d = ad[i]
-        want = "OFFLINE" if not a["internal"]["gateway_online"] else "ERROR" if d.get("errorCode") else pre["status"] if pre["status"] in ("OPERATION", "STOP") else "STOP"
+        online = a["internal"]["gateway_online"]
+        # 고장은 고장 그대로(REQ-LOCAL-004): 기준은 재부팅 '전' 고장 여부(2026-12-06 판정 점검 2: 예전엔 재부팅 '뒤' 값으로 기준을 정해
+        # 재부팅이 고장을 지워 버려도 통과했음). 재부팅 사이 고장 넣기·풀기는 위에서 견주기를 건너뜀
+        want = "OFFLINE" if not online else "ERROR" if pre.get("errorCode") else pre["status"] if pre["status"] in ("OPERATION", "STOP") else "STOP"
         if not clocked and d["status"] != want:
             out.append(("R-LOCAL-004-5", i, "status", want, d["status"], "재부팅 뒤 운전 상태"))
+        if not clocked and online and pre.get("errorCode") and d.get("errorCode") != pre.get("errorCode"):
+            out.append(("R-LOCAL-004-5", i, "errorCode", pre.get("errorCode"), d.get("errorCode"), "재부팅 뒤 고장 그대로"))
         if not clocked:
             for f in ("mode", "setTemp", "fanSpeed", "locked"):
                 if d.get(f) != pre.get(f):
@@ -783,9 +803,13 @@ def _schedule_effect(step, b, a, name, args, out, ctx):
     hd = " / ".join(h.get("detail", "") for h in hist)
     if (name == "clock_set" or int(args.get("minutes", 0)) >= 1440) and "사이의 예약은 실행 안 함" not in hd:   # R-SCH-005-3
         out.append(("R-SCH-005-3", None, "history", "사이의 예약은 실행 안 함", hd[-120:], name))
+    cur2 = {i: dict(d) for i, d in bd.items()}   # 같은 시각 예약 여럿은 앞 예약이 적용된 값 위에서 봄(위 값 판정과 같게, 2026-12-06 판정 점검 9)
     for sch in fired:   # R-SCH-004-2 건너뜀 이력, R-GRP-003-4 대상 없음, R-SCH-007-2 송풍·제습
         nm = sch["no"]
-        exp, ap, sk, ids = _fire_expect(sch, {i: dict(d) for i, d in bd.items()}, bv, online, nr)
+        exp_mode = {i: d["mode"] for i, d in cur2.items()}
+        exp, ap, sk, ids = _fire_expect(sch, cur2, bv, online, nr)
+        for i, ch in exp.items():
+            cur2[i].update(ch)
         if online and not ids and f"예약 {nm}번" in hd and "실행할 장비 없음" not in hd:
             out.append(("R-GRP-003-4", None, "history", f"예약 {nm}번 실행할 장비 없음", hd[-120:], ""))
         if online and sk and not re.search(rf"예약 {nm}번 (건너뜀|응답 없음)", hd):
@@ -795,7 +819,7 @@ def _schedule_effect(step, b, a, name, args, out, ctx):
         # 이 안내를 남기지 않음(예전엔 그런 장비만 송풍·제습이어도 안내를 요구해 잘못 신고할 수 있었음)
         applied = [i for i in ids if not bd[i].get("locked") and not bd[i].get("errorCode") and i not in bv.get("rebooting", [])
                    and i not in nr and i not in bv.get("processing", [])]
-        if online and "setTemp" in st and any(st.get("mode", bd[i]["mode"]) in ("FAN", "DRY") for i in applied) \
+        if online and "setTemp" in st and any(st.get("mode", exp_mode.get(i, bd[i]["mode"])) in ("FAN", "DRY") for i in applied) \
                 and "송풍·제습" not in hd:
             out.append(("R-SCH-007-2", None, "history", "송풍·제습이라 설정 온도는 적용 안 함", hd[-120:], ""))
     if fired and online:   # R-SCH-009-1 알림 숫자
@@ -929,7 +953,9 @@ def _api_more(method, path, body, role, st, resp, b, a, api) -> list[tuple]:
     elif method == "POST" and p0 == "/api/commands" and isinstance(body.get("deviceIds"), list) and st == 202 and role == "ADMIN":
         v = bv
         rej = {x["id"] for x in resp.get("rejected", [])}
-        should = {i for i in body["deviceIds"] if i in bd and (i in v.get("processing", []) or i in v.get("rebooting", []) or bd[i].get("errorCode")
+        # 처리 중·재부팅 중이던 장비가 요청이 닿기 전에 풀렸으면 받아 주는 것이 맞음(2026-12-06 판정 점검 7: PATCH와 같은 시각 기준)
+        should = {i for i in body["deviceIds"] if i in bd and (((i in v.get("processing", []) or i in v.get("rebooting", []))
+                                                               and not _free_at_request(i, b, a, api)) or bd[i].get("errorCode")
                                                               or (bd[i].get("locked") and (body.get("set") or {}).get("locked") is not False))}
         if rej != should:
             out.append(("R-API-002-4", None, "rejected", sorted(should), sorted(rej), "여러 대 명령의 거부 목록"))
@@ -968,7 +994,12 @@ def _patched_for_v1(step: dict) -> dict:
     st = copy.deepcopy(step)
     busy = set(_v2(st["before"]).get("processing", [])) | set(_v2(st["before"]).get("rebooting", []))
     if st.get("state"):   # 이번에 응답하지 않은 장비(응답 없음)는 값이 안 바뀌는 게 맞음 → v1 적용 검사에서 빼고 R-CMD-003-1이 봄
-        busy |= set(_v2(st["state"]).get("no_response", []))
+        # 이번 단계에 새로 응답 없음이 됐거나 이번에 명령을 받은 장비만 뺌(2026-12-06 판정 점검 1: 예전엔 오래전부터 응답 없음인
+        # 장비를 모든 단계에서 빼서, 그 장비 값이 멋대로 바뀌는 결함을 못 잡았음)
+        nr_after = set(_v2(st["state"]).get("no_response", []))
+        nr_before = set(_v2(st["before"]).get("no_response", []))
+        got_job = {j["id"] for j in _new_jobs(st["before"], st["state"])} if "timing" in st["state"] else nr_after
+        busy |= {i for i in nr_after if i not in nr_before or i in got_job}
     if busy and st.get("state"):
         ad = _dev(st["state"])
         for d in st["before"]["internal"]["devices"]:

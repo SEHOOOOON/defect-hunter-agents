@@ -39,7 +39,8 @@ class ClaudeCallError(Exception):
 
 # ── 구독 한도(2026-12-06 사용자 결정 D-126) ─────────────────────────────────────────────
 # 한도 오류가 나면 초기화 시각 + 5분까지 기다렸다가 같은 호출을 다시 함(탐색은 그 자리에서 이어 감).
-# 기다려도 정해 둔 마감(환경 변수 DH_AI_WAIT_UNTIL, 유닉스 초 — 클라우드 일 시간 한도) 안에 끝나지 않으면
+# 깨어난 뒤 남은 일(REMAINING_EST_S, 반복 코드가 라운드마다 어림해 넣음)까지 마감(환경 변수 DH_AI_STEP_END, 유닉스 초 —
+# 클라우드 일 시간 한도) 안에 끝나지 않으면
 # 이 실행의 AI를 멈춤(STOPPED): 뒤 호출은 부르지 않고 실패로 남기며, 반복은 다음 라운드에서 끝냄 → 실행은 '실패'가 되고
 # 클라우드 '다시 돌리기'가 초기화 뒤 그 일만 처음부터 다시 돌림. 예전에는 한도 뒤에도 라운드마다 실패 호출을 되풀이했음
 # (12-06 리허설 두 번째 시도: 8~24라운드 동안 누르기 0번·실패 18번).
@@ -49,7 +50,11 @@ RESET_MARGIN_S = 300           # 초기화 뒤 5분 더
 UNKNOWN_WAIT_S = 1800          # 초기화 시각을 못 읽으면 30분 뒤 다시
 MAX_WAITS_PER_CALL = 3         # 한 호출에서 기다리기는 3번까지(그래도 한도면 멈춤)
 STOPPED: str | None = None     # 한도로 AI를 멈춘 이유(한도 문구 그대로)
+REMAINING_EST_S = 120 * 60     # 깨어난 뒤 남은 일에 드는 시간 어림(초). 반복 코드가 남은 동작 수로 고쳐 넣음(2026-12-06 보완)
+WAKE_MARGIN_S = 10 * 60        # 어림이 틀릴 때를 위한 여유
 WAITS: list[dict] = []         # 기다린 기록(원장 counts.ai_waits)
+CALL_LOG: Path | None = None   # 호출 기록을 한 줄씩 바로 붙일 파일(runs/<번호>/calls.jsonl). 원장은 끝에 한 번 쓰므로, 중간에 끊겨도
+                               # 사용량 기록이 남게 함(2026-12-06 보완, AGENTS 3절)
 
 
 def limit_wait_s(text: str, now: float | None = None) -> int | None:
@@ -85,13 +90,21 @@ def limit_wait_s(text: str, now: float | None = None) -> int | None:
 
 
 def _may_wait(wait_s: int) -> bool:
-    until = os.environ.get("DH_AI_WAIT_UNTIL")
-    if not until:
+    """깨어나서 남은 일까지 마감 안에 끝낼 수 있으면 기다림. 처음엔 남은 일을 늘 120분으로 잡아, 기다릴 수 있는데도 멈추고
+    처음부터 다시 돌려 이미 쓴 사용량을 버릴 수 있었음(2026-12-06 보완: 남은 동작 수로 어림)."""
+    end = os.environ.get("DH_AI_STEP_END")
+    if not end:
         return True     # 이 컴퓨터: 마감 없음
     try:
-        return time.time() + wait_s <= float(until)
+        return time.time() + wait_s + REMAINING_EST_S + WAKE_MARGIN_S <= float(end)
     except ValueError:
         return False
+
+
+def set_remaining(actions_left: int, sec_per_action: float, final_reserve_s: int = 30 * 60) -> None:
+    """반복 코드가 라운드마다 부름: 남은 동작 × 동작당 걸린 초(AI 기다림 포함) + 마지막 판정·재현 몫."""
+    global REMAINING_EST_S
+    REMAINING_EST_S = int(max(0, actions_left) * max(0.0, sec_per_action)) + final_reserve_s
 
 
 def _sha12(text: str) -> str:
@@ -153,6 +166,20 @@ def build_args(system_prompt: str, schema: dict, model: str, max_turns: int) -> 
 
 def call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
          model: str = DEFAULT_MODEL, max_turns: int = 2, timeout_s: int = 600) -> tuple[dict | None, dict]:
+    """에이전트를 한 번 부릅니다(아래 _call). 호출 기록은 CALL_LOG가 있으면 바로 한 줄씩 붙입니다."""
+    so, log = _call(role, system_prompt_path, user_input, schema, model, max_turns, timeout_s)
+    if CALL_LOG is not None:
+        try:
+            with open(CALL_LOG, "a", encoding="utf-8") as f:
+                for r in log["calls"]:
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        except OSError:
+            pass   # 기록 파일을 못 써도 호출 결과는 그대로(원장에 다시 남음)
+    return so, log
+
+
+def _call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
+          model: str = DEFAULT_MODEL, max_turns: int = 2, timeout_s: int = 600) -> tuple[dict | None, dict]:
     """에이전트를 한 번 부릅니다. (structured_output, 호출 기록)을 돌려줍니다.
 
     structured_output이 없으면 1번만 다시 부르고, 그래도 없으면 None과 함께 오류 기록을 돌려줍니다.

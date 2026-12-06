@@ -27,19 +27,45 @@ jobs:
         run: |
           echo "실행 $RUN 시도 $ATTEMPT 실패 → 실패한 일의 기록을 봄"
           gh run view "$RUN" -R "$GITHUB_REPOSITORY" --log-failed > failed.log 2>/dev/null || true
-          if ! grep -qiE "hit your|usage limit|limit.*resets" failed.log; then
+          if ! grep -qiE "hit your|usage limit|limit reached|구독 한도" failed.log; then
             echo "구독 한도가 아닌 실패 — 다시 돌리지 않음(사람이 봄)"
             grep -aE "실패 —|Error|error" failed.log | tail -20 || true
             exit 0
           fi
-          r=$(grep -aoiE "resets [0-9]{1,2}(:[0-9]{2})? ?(am|pm)? ?\(?UTC\)?" failed.log | head -1 | sed -E 's/resets //I; s/[()]//g')
-          now=$(date -u +%s); t=""
-          if [ -n "$r" ]; then t=$(date -u -d "$r" +%s 2>/dev/null || true); fi
-          if [ -n "$t" ] && [ "$t" -le "$now" ]; then t=$(( t + 86400 )); fi
-          [ -z "$t" ] && t=$(( now + 45 * 60 ))
-          t=$(( t + 5 * 60 ))
-          wait=$(( t - now )); [ "$wait" -lt 60 ] && wait=60; [ "$wait" -gt 20400 ] && wait=20400
-          echo "구독 한도(초기화 $r) — $(( wait / 60 ))분 기다렸다가 실패한 일만 다시"
+          # 초기화 시각은 '한도가 난 그 줄의 시각' 뒤 첫 시각으로 셈(2026-12-06 보완): 이 일은 본평가 전체가 끝난 뒤 시작해서,
+          # 예전처럼 '지금' 기준으로 읽으면 이미 지난 초기화를 내일로 읽어 5시간 40분을 헛되이 기다렸음. 이미 지났으면 1분 뒤 바로 다시
+          wait=$(python3 - <<'PY'
+          import re, time
+          from datetime import datetime, timedelta, timezone
+          lim = re.compile(r"hit your|usage limit|limit reached", re.I)
+          rs = re.compile(r"resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:\(([^)]+)\))?", re.I)
+          ts = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
+          now = time.time()
+          line = [l for l in open("failed.log", encoding="utf-8", errors="replace") if lim.search(l) and rs.search(l)]
+          if not line:
+              print(45 * 60); raise SystemExit
+          l = line[-1]; m = rs.search(l); t0 = ts.search(l)
+          base = datetime.strptime(t0.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp() if t0 else now
+          tz = timezone.utc
+          name = (m.group(4) or "UTC").strip()
+          if name.upper() not in ("UTC", "GMT"):
+              try:
+                  from zoneinfo import ZoneInfo
+                  tz = ZoneInfo(name)
+              except Exception:
+                  tz = timezone.utc
+          h, mm, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+          if ap:
+              h = h % 12 + (12 if ap == "pm" else 0)
+          cur = datetime.fromtimestamp(base, tz)
+          target = cur.replace(hour=h % 24, minute=mm % 60, second=0, microsecond=0)
+          if target <= cur:
+              target += timedelta(days=1)
+          w = int(target.timestamp() + 300 - now)
+          print(min(max(w, 60), 20400))
+          PY
+          )
+          echo "구독 한도 — $(( wait / 60 ))분 기다렸다가 실패한 일만 다시(초기화가 이미 지났으면 1분)"
           sleep "$wait"
           gh run rerun "$RUN" -R "$GITHUB_REPOSITORY" --failed
           echo "다시 돌리기 요청함(시도 $(( ATTEMPT + 1 )))"

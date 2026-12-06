@@ -5115,6 +5115,9 @@
   <script>
   (function () {
     const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+    // 그룹·예약 이름을 화면에 넣을 때 글자 그대로 보이게(2026-12-06 페이지 점검 12: 예전엔 이름에 따옴표·꺾쇠가 있으면 삭제 단추가 깨지거나 굵게 보였음)
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const jsq = s => esc(JSON.stringify(String(s)));   // onclick="…" 안에 넣는 글자 인자
     const KEY = 'vccs_v2_state';
     const V2 = { day: 1, clock: 8 * 60, failIds: new Set(), processing: new Set(), rebooting: new Set(), noResp: new Set(),
                  groups: [], schedules: [], history: [], seq: 0, nextSch: 1 };
@@ -5276,6 +5279,7 @@
       const before = new Map(ids.map(id => [id, { ...dev(id) }]));
       const msgs = [];
       const realToast = window.showToast;
+      const fixCount = (m, n) => m.replace(/\d+대에 일부만 적용되었습니다\.?\s*/, n ? `${n}대에 일부만 적용되었습니다. ` : '').trim();
       window.showToast = (m, w) => msgs.push([m, w]);
       try { origApply(); } finally { window.showToast = realToast; }
       const busyChanged = busy.filter(id => CONTROL.some(k => before.get(id)[k] !== dev(id)[k]));
@@ -5289,7 +5293,7 @@
           saveStateToLocalStorage();
           if (typeof syncPanelFromSelectedDevice === 'function') syncPanelFromSelectedDevice();
           refresh();
-          const blockNote0 = msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + m).join('');
+          const blockNote0 = msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + fixCount(m, 0)).join('');
           realToast(`적용할 장비가 없습니다.${skipNote}${blockNote0}`, true);
           return;
         }
@@ -5301,12 +5305,16 @@
       saveStateToLocalStorage();
       // 원래 적용 코드의 막힘·제외 안내(잠긴·오류 장비 등)를 버리지 않음 → '일부만 처리됨'이 안내에 남게(v1 Q3).
       // 2026-12-03 AI 의미 판정관이 찾음: 3대 중 1대가 잠겨 막혔는데 '2대 적용 완료'만 떠 전부 성공처럼 보였음
-      const blockNote = msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + m).join('');   // 성공 안내는 처리가 끝난 뒤 v2가 따로 냄. 따로 띄우면 바로 다음 안내가 덮으므로 이어 붙임
+      // 원래 문구의 'N대에 일부만 적용'은 처리 중이라 뺀 장비까지 센 수라, 실제로 보낸 수로 고쳐 씀(2026-12-06 페이지 점검 1:
+      // 예전엔 '1대에 명령을 보냈습니다 … 2대에 일부만 적용'처럼 한 안내에 두 수가 어긋났음)
+      const blockNote = msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + fixCount(m, jobs.length)).join('');   // 성공 안내는 처리가 끝난 뒤 v2가 따로 냄. 따로 띄우면 바로 다음 안내가 덮으므로 이어 붙임
       dispatchJobs(jobs, '', (failed, _j, cancelled) => {
         const cn = cancelled.length ? `${failed.length ? ' ' : `${jobs.length}대 중 `}${cancelled.length}대는 건물 전체 끄기로 취소되었습니다(${cancelled.map(name).join(', ')}).` : '';
         if (failed.length) realToast(`${jobs.length}대 중 ${failed.length}대가 응답하지 않아 적용되지 않았습니다(${failed.map(name).join(', ')}).${cn}`, true);
         else if (cancelled.length) realToast(cn, true);
-        else realToast(`${jobs.length}대 적용 완료`);
+        // 마지막 안내에도 뺀 장비·막힌 장비를 남김(2026-12-06 페이지 점검 6: 예전엔 '1대 적용 완료'만 남아 앞 안내의 '뺀 장비'가 덮였음.
+        // 서버 모드는 이미 붙였음 → 두 모드를 같게)
+        else realToast(`${jobs.length}대 적용 완료${skipNote}${blockNote}`, !!busy.length || !!blockNote);
       });
       realToast(`${jobs.length}대에 명령을 보냈습니다. 처리 중…${skipNote}${blockNote}`, !!busy.length || !!blockNote);
     };
@@ -5359,19 +5367,19 @@
       const a = document.getElementById('v2-op'); if (!a) return;
       const cs = cols();
       const cnt = (key, f) => targetsOf(key).map(dev).filter(f).length;
-      const row = (label, color, f, st) => `<tr><td><span class="dot" style="background:${color}"></span>${label}</td>` + cs.map(([k]) => { const n = cnt(k, f); return `<td><button class="v2-cnt" data-cell="${k}:${st}" title="이 장비들 선택" ${n ? '' : 'disabled'} onclick="v2PickState('${k}', '${st}')">${n}</button></td>`; }).join('') + '</tr>';
+      const row = (label, color, f, st) => `<tr><td><span class="dot" style="background:${color}"></span>${label}</td>` + cs.map(([k]) => { const n = cnt(k, f); return `<td><button class="v2-cnt" data-cell="${esc(k)}:${st}" title="이 장비들 선택" ${n ? '' : 'disabled'} onclick="v2PickState(${jsq(k)}, '${st}')">${n}</button></td>`; }).join('') + '</tr>';
       a.innerHTML = '<div class="v2-scroll"><table><thead><tr><th></th>' + cs.map(([, l]) => `<th>${l}</th>`).join('') + '</tr></thead><tbody>' +
         row('운전', '#22c55e', STATE.run, 'run') + row('정지', '#94a3b8', STATE.stop, 'stop') +
         row('통신 불가', '#64748b', STATE.off, 'off') +
         row('에러', '#ef4444', STATE.err, 'err') +
-        '<tr class="v2-quick"><td>일괄</td>' + cs.map(([k]) => `<td><button data-quick="${k}:on" title="${targetLabel(k)} 모두 켜기" onclick="v2QuickPower('${k}', true)">켬</button><button data-quick="${k}:off" title="모두 끄기" onclick="v2QuickPower('${k}', false, this)">끔</button></td>`).join('') +
+        '<tr class="v2-quick"><td>일괄</td>' + cs.map(([k]) => `<td><button data-quick="${esc(k)}:on" title="${esc(targetLabel(k))} 모두 켜기" onclick="v2QuickPower(${jsq(k)}, true)">켬</button><button data-quick="${esc(k)}:off" title="모두 끄기" onclick="v2QuickPower(${jsq(k)}, false, this)">끔</button></td>`).join('') +
         '</tr></tbody></table></div>';
       const ts = devices.map(d => d.currentTemp), u = currentTempUnit === 'F' ? '°F' : '°C';
       const avg = ts.reduce((x, y) => x + y, 0) / ts.length;
       document.getElementById('v2-env').innerHTML = `<div><div class="big">${toUnit(avg)}${u}</div><div class="sub">평균 실내 온도</div></div>` +
         `<div><div>${toUnit(Math.max(...ts))}${u}</div><div class="sub">최고</div><div>${toUnit(Math.min(...ts))}${u}</div><div class="sub">최저</div></div>`;
       const today = V2.schedules.filter(s => s.days.includes(V2.day)).sort((x, y) => x.minute - y.minute);
-      document.getElementById('v2-today').innerHTML = today.map(s => `<li class="${s.minute <= V2.clock ? 'done' : ''}">${hhmm(s.minute)} ${s.name || '예약 ' + s.no}` +
+      document.getElementById('v2-today').innerHTML = today.map(s => `<li class="${s.minute <= V2.clock ? 'done' : ''}">${hhmm(s.minute)} ${esc(s.name || '예약 ' + s.no)}` +
         ` — ${setText(s.set, true)} · ${targetLabel(s.target)}${s.enabled ? '' : ' (꺼 둠)'}</li>`).join('') ||
         '<li style="opacity:.6">오늘 예약 없음</li>';
       const c = document.getElementById('v2-clock'); if (c) c.textContent = `시험 시계 ${clockText()}`;
@@ -5450,12 +5458,12 @@
     };
     window.v2RenderGroups = function () {
       const gl = document.getElementById('v2-group-list');
-      if (gl) gl.innerHTML = V2.groups.map(g => `<tr><td>${g.name}</td><td>${g.ids.map(name).join(', ')}</td><td>${g.ids.length}대</td>` +
+      if (gl) gl.innerHTML = V2.groups.map(g => `<tr><td>${esc(g.name)}</td><td>${g.ids.map(name).join(', ')}</td><td>${g.ids.length}대</td>` +
         `<td>${V2.schedules.some(x => x.enabled && x.target === 'G:' + g.name) ? '예약에 쓰임' : V2.schedules.some(x => x.target === 'G:' + g.name) ? '꺼 둔 예약에만 쓰임' : ''}</td>` +
-        `<td><button onclick="v2DeleteGroup('${g.name}')">삭제</button></td></tr>`).join('') ||
+        `<td><button onclick="v2DeleteGroup(${jsq(g.name)})">삭제</button></td></tr>`).join('') ||
         '<tr><td colspan="5" style="opacity:.6">그룹 없음 — 위 목록에서 장비를 체크하고 이름을 적어 만드세요</td></tr>';
       v2RenderGroupDevs();
-      const opts = V2.groups.map(g => `<option value="G:${g.name}">${g.name}(${g.ids.length}대)</option>`).join('');
+      const opts = V2.groups.map(g => `<option value="G:${esc(g.name)}">${esc(g.name)}(${g.ids.length}대)</option>`).join('');
       const sel = document.getElementById('v2-group-select');
       if (sel) sel.innerHTML = '<option value="">그룹 고르기</option>' + opts;
       const tsel = document.getElementById('v2-sch-target');
@@ -5605,7 +5613,7 @@
       if (tu) tu.textContent = F ? '°F' : '°C';
       if (ti) { ti.min = F ? 61 : 16; ti.max = F ? 86 : 30; }
       const tb = document.getElementById('v2-sch-list'); if (!tb) return;
-      tb.innerHTML = V2.schedules.map(s => `<tr><td>${s.no}</td><td>${s.name || '-'}</td><td>${s.days.map(d => DAYS[d]).join('')}</td>` +
+      tb.innerHTML = V2.schedules.map(s => `<tr><td>${s.no}</td><td>${esc(s.name || '-')}</td><td>${s.days.map(d => DAYS[d]).join('')}</td>` +
         `<td>${String(Math.floor(s.minute / 60)).padStart(2, '0')}:${String(s.minute % 60).padStart(2, '0')}</td>` +
         `<td>${setText(s.set, true)}</td><td>${targetLabel(s.target)}</td>` +
         `<td><input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="v2ToggleSchedule(${s.no})"></td>` +
@@ -5691,7 +5699,7 @@
       const f = (document.getElementById('v2-hist-filter') || {}).value || '';
       const dv = (document.getElementById('v2-hist-dev') || {}).value || '';
       const rows = V2.history.filter(h => (!f || h.type === f) && (!dv || h.device === dv));
-      tb.innerHTML = rows.slice().reverse().slice(0, 200).map(h => `<tr><td>${h.n}</td><td>${h.t}</td><td>${h.type}</td><td>${h.device}</td><td>${h.detail}</td></tr>`).join('') ||
+      tb.innerHTML = rows.slice().reverse().slice(0, 200).map(h => `<tr><td>${h.n}</td><td>${h.t}</td><td>${h.type}</td><td>${h.device}</td><td>${esc(h.detail)}</td></tr>`).join('') ||
         '<tr><td colspan="5" style="opacity:.6">이력 없음</td></tr>';
       const c = document.getElementById('v2-hist-count'); if (c) c.textContent = `${rows.length}건`;
     };
@@ -6450,18 +6458,20 @@
 
     // ---------- 그룹·예약·시계·현장 사건 → 서버 ----------
     const sel = () => (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).filter(x => x != null);
+    // 받침에 맞는 조사(화면 모드 josaObj와 같음, 2026-12-06 페이지 점검 5: 예전엔 서버 모드만 '로비'을처럼 '을'로 고정)
+    const jo = w => { const c = String(w || '').trim().slice(-1).charCodeAt(0); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '을' : '를'; };
     async function simple(method, path, body, okMsg) {
       return write(async () => { const r = await call(method, path, body); if (r.status >= 400) showToast(errMsg(r), true); else if (okMsg) showToast(okMsg(r)); return r; });
     }
     window.v2SaveGroup = function () {
       const nm = (document.getElementById('v2-group-name').value || '').trim();
-      return simple('POST', '/api/groups', { name: nm, deviceIds: v2GroupPickIds() }, r => { document.getElementById('v2-group-name').value = ''; v2CheckGroupDevs([]); return `그룹 '${r.body.name}'을 만들었습니다(${r.body.ids.length}대).`; });
+      return simple('POST', '/api/groups', { name: nm, deviceIds: v2GroupPickIds() }, r => { document.getElementById('v2-group-name').value = ''; v2CheckGroupDevs([]); return `그룹 '${r.body.name}'${jo(r.body.name)} 만들었습니다(${r.body.ids.length}대).`; });
     };
-    window.v2UpdateGroup = nm => simple('PUT', `/api/groups/${encodeURIComponent(nm)}`, { deviceIds: v2GroupPickIds() }, r => `그룹 '${nm}'을 체크한 ${r.body.ids.length}대로 바꿨습니다.`);
+    window.v2UpdateGroup = nm => simple('PUT', `/api/groups/${encodeURIComponent(nm)}`, { deviceIds: v2GroupPickIds() }, r => `그룹 '${nm}'${jo(nm)} 체크한 ${r.body.ids.length}대로 바꿨습니다.`);
     window.v2DeleteGroup = function (nmArg) {
       const key = nmArg ? 'G:' + nmArg : (document.getElementById('v2-group-select') || {}).value;
       if (!key) return showToast('삭제할 그룹을 고르세요.', true);
-      return simple('DELETE', `/api/groups/${encodeURIComponent(key.slice(2))}`, undefined, () => `그룹 '${key.slice(2)}'을 삭제했습니다.`);
+      return simple('DELETE', `/api/groups/${encodeURIComponent(key.slice(2))}`, undefined, () => `그룹 '${key.slice(2)}'${jo(key.slice(2))} 삭제했습니다.`);
     };
     window.v2AddSchedule = function () {
       const f = v2ReadScheduleForm();   // 화면 모드와 같은 입력 읽기(D-92: 대상 장비 고르기, 동작은 제어 패널 항목 전부)

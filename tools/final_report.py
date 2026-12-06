@@ -154,18 +154,28 @@ def criteria(plan: Path, more: list[Path]) -> dict:
     if v2_run:
         pool = [k for k in den if allk[k].get("layer") == "1층" and allk[k].get("area") == "v2"]
         got2 = [k for k in pool if got_by(k)]
-        out["찾기 v2"] = {"값": f"{len(got2)}/{len(pool)}", "비율": round(len(got2) / len(pool), 3) if pool else None, "선": 0.70}
+        # 기능 영역(v1/v2)을 못 정한 1층 결함은 ①-가·①-나 어디에도 안 들어감 → 수를 같이 적음(2026-12-06 보완: 예전엔 조용히 빠짐)
+        no_area = sum(1 for k in den if allk[k].get("layer") == "1층" and allk[k].get("area") not in ("v1", "v2"))
+        out["찾기 v2"] = {"값": f"{len(got2)}/{len(pool)}", "비율": round(len(got2) / len(pool), 3) if pool else None, "선": 0.70,
+                        "영역 못 정함": no_area}
     # ② 고친 판 잘못된 신고 0건 + 신고 정확도(사람 판정 뒤) 80%
     human = yaml.safe_load(report.HUMAN.read_text(encoding="utf-8")) if report.HUMAN.exists() else None
     fa = sum(c["false_alarms"] for a in arms.values() for c in a.get("clean_fa", []))
     # 2026-12-06 사용자 결정(D-124): 결함 없는 판에서 2번 중 2번 재현된 규칙 밖 의심도 ②의 잘못된 신고로 셈(D-119 엄격).
     # 정확도(심은 판의 신고)에는 여전히 안 넣고 아래 참고 줄로 따로 셈
     o_clean = sum(c.get("outside_repro2", 0) for a in arms.values() for c in a.get("clean_fa", []))
-    rows = [r for a in (code, ai) if a for r in a["rows"] if not r["status"].startswith("알려진") and r.get("kind") != "outside"]
-    ok = sum(1 for r in rows if r["status"] in ("찾음", "중복"))
-    real = sum(1 for r in rows if r["status"] not in ("찾음", "중복") and human and
-               ((human.get(r["run"]) or {}).get(r.get("issue")) or {}).get("판정") == "진짜 결함")
-    out["헛경보"] = {"고친 판 잘못된 신고": fa + o_clean, "그중 규칙 밖 의심": o_clean, "정확도": round((ok + real) / len(rows), 3) if rows else None,
+    # 결함 없는 판 실행이 방식마다 하나라도 끝났는지(2026-12-06 보완: 예전엔 결함 없는 판 실행이 모두 실패해도 '0건'으로 통과했음)
+    clean_runs = {x: len(a.get("clean_fa", [])) for x, a in (("AI 미호출", code), ("AI 호출", ai)) if a}
+    # 채점 불가(재현 스크립트 실행 오류로 짝을 못 정함)는 정확도 분모에서 빼고 따로 셈(2026-12-05 C2의 뜻, 2026-12-06 보완)
+    unsc = lambda r: r["status"].startswith("짝 불명")  # noqa: E731
+    base_rows = [r for a in (code, ai) if a for r in a["rows"] if not r["status"].startswith("알려진") and r.get("kind") != "outside"]
+    rows = [r for r in base_rows if not unsc(r)]
+    is_ok = lambda r: r["status"] in ("찾음", "중복") or bool(human and ((human.get(r["run"]) or {}).get(r.get("issue")) or {}).get("판정") == "진짜 결함")  # noqa: E731
+    ok = sum(1 for r in rows if is_ok(r))
+    ai_rows = [r for r in (ai or {}).get("rows", []) if r in rows]
+    out["헛경보"] = {"고친 판 잘못된 신고": fa + o_clean, "그중 규칙 밖 의심": o_clean, "정확도": round(ok / len(rows), 3) if rows else None,
+                   "AI 호출만 정확도": round(sum(1 for r in ai_rows if is_ok(r)) / len(ai_rows), 3) if ai_rows else None,
+                   "채점 불가": len(base_rows) - len(rows), "결함 없는 판 실행": clean_runs,
                    "사람 판정": "사람 판정 반영" if human else "사람 판정 전 값", "선": "0건·0.80"}
     # ② 참고(2026-12-05 점검 문제점 2): 기준 밖 의심(규칙 밖 탐색관·기준 밖 검토)은 위 정확도에 안 들어감 → 의심을 많이 내도
     # 정확도가 안 떨어지는 빈틈이 없게 따로 셈. 합격선은 바꾸지 않음(확정 기준), 결과표에 나란히 적음
@@ -208,12 +218,25 @@ def criteria_lines(c: dict) -> list[str]:
     if f2:
         L.append(f"| ①-나 v2 기능 결함을 찾음(고정 TC는 v2 기능을 몰라 비교 없음) | 70% 이상 | {f2['값']} ({100 * f2['비율']:.0f}%) | {mark(f2['비율'] >= f2['선'])} |"
                  if f2["비율"] is not None else "| ①-나 v2 기능 결함을 찾음 | 70% 이상 | 아직 | - |")
+    if f2 and f2.get("영역 못 정함"):
+        L.append(f"| (참고) 기능 영역을 못 정해 ①-가·①-나 어디에도 안 든 1층 결함 | - | {f2['영역 못 정함']}개 | - |")
     h = c["헛경보"]
     acc_ok = h["정확도"] is not None and h["정확도"] >= 0.80
     acc_txt = "-" if h["정확도"] is None else f"{100 * h['정확도']:.0f}%"
     o_note = f"(그중 규칙 밖 의심 {h['그중 규칙 밖 의심']}건)" if h.get("그중 규칙 밖 의심") else ""
-    L.append(f"| ② 고친 판 잘못된 신고 · 신고 정확도 | 0건 · 80% 이상 | {h['고친 판 잘못된 신고']}건{o_note} · {acc_txt}({h['사람 판정']}) | "
-             f"{mark(h['고친 판 잘못된 신고'] == 0 and acc_ok)} |")
+    cr = h.get("결함 없는 판 실행") or {}
+    missing = [x for x, n in cr.items() if not n]
+    fa_ok = h["고친 판 잘못된 신고"] == 0 and not missing
+    extra = (f" · AI 호출만 {100 * h['AI 호출만 정확도']:.0f}%" if h.get("AI 호출만 정확도") is not None else "") +         (f" · 채점 불가 {h['채점 불가']}건(분모에서 뺌)" if h.get("채점 불가") else "")
+    if missing:
+        L.append(f"| ② 고친 판 잘못된 신고 · 신고 정확도 | 0건 · 80% 이상 | 아직 — 결함 없는 판 실행이 끝나지 않음({', '.join(missing)}) · "
+                 f"{acc_txt}{extra} | - |")
+    elif h["사람 판정"] != "사람 판정 반영":
+        L.append(f"| ② 고친 판 잘못된 신고 · 신고 정확도 | 0건 · 80% 이상 | {h['고친 판 잘못된 신고']}건{o_note} · {acc_txt}{extra}"
+                 f"(사람 판정 전 값) | {'판정 전' if h['고친 판 잘못된 신고'] == 0 else mark(False)} |")
+    else:
+        L.append(f"| ② 고친 판 잘못된 신고 · 신고 정확도 | 0건 · 80% 이상 | {h['고친 판 잘못된 신고']}건{o_note} · {acc_txt}{extra}({h['사람 판정']}) | "
+                 f"{mark(fa_ok and acc_ok)} |")
     o = c.get("기준 밖 정확도")
     if o:   # 합격 판정에 안 씀(참고 줄, 2026-12-05)
         L.append(f"| (참고) 기준 밖 의심 정확도 — 합격 판정에 안 씀 | - | " +
@@ -223,7 +246,7 @@ def criteria_lines(c: dict) -> list[str]:
     L.append(f"| ③ 이슈 하나 확인 시간(평균) | 3분 이내 | {p['한 건 평균(분)']}분({p['이슈 수']}건) | {mark(p['한 건 평균(분)'] <= p['선'])} |" if p
              else "| ③ 이슈 하나 확인 시간(평균) | 3분 이내 | 아직(이슈 확인표 시간 기록 전) | - |")
     whole = all([f and f["비율"] is not None and f["비율"] >= 0.70, (not f2) or (f2["비율"] is not None and f2["비율"] >= 0.70),
-                 h["고친 판 잘못된 신고"] == 0 and acc_ok, p and p["한 건 평균(분)"] <= 3.0])
+                 fa_ok and acc_ok and h["사람 판정"] == "사람 판정 반영", p and p["한 건 평균(분)"] <= 3.0])
     ap = c.get("AI 가치 짝")
     if ap:
         okp = (ap["AI 호출"] >= ap["AI 미호출"] * ap["선"]) if ap["AI 미호출"] > 0 else ap["AI 호출"] > 0
