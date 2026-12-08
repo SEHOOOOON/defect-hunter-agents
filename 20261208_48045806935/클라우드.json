@@ -1,0 +1,41 @@
+{
+ "made": "2026-12-08T15:18:40+00:00",
+ "kind": "cloud-recheck",
+ "ai_cap_usd": null,
+ "jobs": [
+  {
+   "job": "K-clean-1",
+   "group": "clean",
+   "arm": "code_only",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-clean-1",
+   "status": "끝남",
+   "target": "clean",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 1,
+    "exec_errors": 247,
+    "cost_usd": 0,
+    "ai_waits": 0
+   }
+  },
+  {
+   "job": "A-clean-1",
+   "group": "clean",
+   "arm": "ai_team",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-clean-1",
+   "status": "끝남",
+   "target": "clean",
+   "summary": {
+    "actions": 7117,
+    "confirmed": 2,
+    "exec_errors": 123,
+    "cost_usd": 13.967,
+    "ai_waits": 1
+   }
+  }
+ ]
+}
