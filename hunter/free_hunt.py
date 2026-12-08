@@ -144,12 +144,15 @@ class FreeHunter:
             sid = f"F-{run_id}-{n:03d}"
             steps = prefixes.get(it["evidence_id"]) or []
             script = out_dir / "candidates" / sid / "repro.py"
-            sha_ = repro.write_screen_script(script, it, steps, target)
+            ev = recs.get(it["evidence_id"]) or {}
+            pre = screen_map.pre_facts((ev.get("before") or {}).get("internal")) if ev.get("before") else None
+            sha_ = repro.write_screen_script(script, it, steps, target, pre)
             resr = repro.run_script(script, times=2)
             rep = {"runs": 2, "reproduced": sum(x is True for x in resr), "exec_errors": sum(x is None for x in resr),
-                   "script": _rel(script), "sha256": sha_}
+                   "precondition_failed": sum(x == "pre" for x in resr), "script": _rel(script), "sha256": sha_}
+            # 0번이어도 조건이 달라 확인 못 한 경우는 버리지 않고 사람에게(2026-12-08 사용자 결정 ①: 재부팅 2초 같은 시간 조건)
             status = ("기준 밖 의심(사람 판단)" if rep["reproduced"] == 2 else "경합 의심(사람 검토)" if rep["reproduced"] == 1
-                      else "재현 안 됨(버림)")
+                      else "전제 안 맞음(사람 검토)" if rep["precondition_failed"] else "재현 안 됨(버림)")
             sym = f"잘못 나온 글 '{it.get('quote')}'" if it["symptom"] == "wrong_text" else f"안 바뀐 화면 요소 '{it.get('element')}'"
             s = {"id": sid, "kind": "outside", "source": "규칙 밖 탐색관", "verdict": "suspicious", "heuristic": "요구사항·화면 일관성(규칙 카드 없이)",
                  "refs": [it["map_id"]], "evidence_ids": [it["evidence_id"]], **{k: it.get(k) for k in
@@ -157,7 +160,7 @@ class FreeHunter:
             md = [f"# {sid} 기준 밖 의심(규칙 밖 탐색관): {it['expectation']}", "",
                   f"- **상태**: {status} — 규칙 카드 위반이 아님. 결함인지와 규칙을 더할지는 사람이 정함",
                   f"- **증상**: {sym}", f"- **요구사항대로라면**: {it['expectation']}", f"- **AI 이유**: {it['reason']}",
-                  f"- **근거 단계**: {it['evidence_id']} (화면 변화 묶음 {it['map_id']})", f"- **재현**: 새 창에서 2번 중 {rep['reproduced']}번",
+                  f"- **근거 단계**: {it['evidence_id']} (화면 변화 묶음 {it['map_id']})", f"- **재현**: 새 창에서 2번 중 {rep['reproduced']}번" + (f" · 전제 안 맞음 {rep['precondition_failed']}번(마지막 동작 앞 조건이 원래와 달라 확인 못 함)" if rep["precondition_failed"] else ""),
                   f"- **재현 스크립트**: `{rep['script']}`", "", "## 절차", ""] + [f"{i}. {t}" for i, t in enumerate(issues.compress(steps), 1)]
             (script.parent / "suspect.md").write_text("\n".join(md) + "\n", encoding="utf-8")
             suspects.append(s)

@@ -9,9 +9,9 @@ on:
   workflow_dispatch:          # 버튼(GitHub 웹·휴대폰 앱). 쓰기 권한이 있는 사람만 누를 수 있음
     inputs:
       plan:
-        description: "실행 종류: quick = 빠른 확인('탐색 중 AI 미호출' 1번, 고친 판 v2), smoke = 미리 본 평가(본 평가와 같은 길을 작게, AI 2번), merged = 본 평가(사본 n장, 4n + 6번, 분석 계획 v2), rehearsal = 리허설(v2, D-132: 결함 없는 판 'AI 미호출' 씨앗 1·2 + 결함 없는 판·결함 8개 연습 사본 'AI 호출' 1번씩, 7,000동작 4번)"
+        description: "실행 종류: quick = 빠른 확인('탐색 중 AI 미호출' 1번, 고친 판 v2), smoke = 미리 본 평가(본 평가와 같은 길을 작게, AI 2번), merged = 본 평가(사본 n장, 4n + 6번, 분석 계획 v2), rehearsal = 리허설(v2, D-132: 결함 없는 판 'AI 미호출' 씨앗 1·2 + 결함 없는 판·결함 8개 연습 사본 'AI 호출' 1번씩, 7,000동작 4번), recheck = 리허설 다시 확인(D-134: 결함 없는 판에 'AI 미호출'·'AI 호출' 1번씩, 7,000동작 2번)"
         type: choice
-        options: [quick, smoke, merged, rehearsal]
+        options: [quick, smoke, merged, rehearsal, recheck]
         default: quick
         required: true
   push:                       # 밤사이 보완 에이전트(D-81)가 고친 가지를 올리면 그 가지로 리허설을 한 번 더 돎(기본 가지 push는 안 돎)
@@ -190,7 +190,8 @@ jobs:
           # 자체 점검(D-78): 실행 기록의 수만 세어 낭비·이상 신호를 띄움(정답은 안 봄, 알림용이라 실패해도 계속)
           mkdir -p docs/점검 && python tools/self_audit.py $(ls -d runs/*/) --md docs/점검/자체점검_클라우드.md || true
           # 리허설(D-80·D-81): 연습 사본(봉인 밖)의 채점 파일도 공개 저장소에 있어 여기서 채점. 결과 보고서(사람 검토·봉인 요약을 씀)는 만들지 않음
-          if [ "${{ needs.prepare.outputs.kind }}" = rehearsal ]; then python -m evaluation.report evaluation/plans/클라우드.json || echo "결과표 만들기 실패(자체 점검은 그대로 올림)"; exit 0; fi
+          # 리허설 다시 확인(recheck, D-134)도 리허설과 같이 결과표만
+          if [ "${{ needs.prepare.outputs.kind }}" = rehearsal ] || [ "${{ needs.prepare.outputs.kind }}" = recheck ]; then python -m evaluation.report evaluation/plans/클라우드.json || echo "결과표 만들기 실패(자체 점검은 그대로 올림)"; exit 0; fi
           python -m evaluation.report evaluation/plans/클라우드.json $([ "${{ needs.prepare.outputs.kind }}" != quick ] && echo --with-tc)
           python tools/final_report.py evaluation/plans/클라우드.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

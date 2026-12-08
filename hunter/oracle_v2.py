@@ -285,10 +285,11 @@ def _apply_like(step, b, a, out):
                 out.append(("R-CMD-003-1", i, f, bd[i].get(f), ad[i].get(f), "응답하지 않은 장비는 값 그대로"))
     sent = {j["id"] for j in jobs}
     for t in _toasts(step):
-        m = re.search(r"(\d+)대 중 (\d+)대가 응답하지 않아[^(]*\(([^)]*)\)", t)
+        # 이유가 섞이면 '(응답 없음: A · 오류 상태: B · 통신 끊김: C · 재부팅 중: D)'로 나눠 적음(2026-12-08 화면 고침)
+        m = re.search(r"(\d+)대 중 (\d+)대가 (?:응답하지 않아 )?적용되지 않았습니다\(([^)]*)\)", t)
         if m and sent:
-            failed = {i for i in sent if i in _v2(a).get("no_response", []) or _dev(a)[i].get("errorCode")}
-            names = {x.strip() for x in m.group(3).split(",")}
+            failed = ({j["id"] for j in jobs if j.get("result") == "FAILED"} & sent) or                 {i for i in sent if i in _v2(a).get("no_response", []) or _dev(a)[i].get("errorCode")}
+            names = {x.strip() for p in m.group(3).split(" · ") for x in p.split(":")[-1].split(",")}
             if int(m.group(1)) != len(sent) or int(m.group(2)) != len(failed) or names != {_name(a, i) for i in failed}:
                 out.append(("R-CMD-003-3", None, "toast", f"{len(sent)}대 중 {len(failed)}대({', '.join(sorted(_name(a, i) for i in failed))})", t, "안내 숫자·이름"))
     # 처리 중이라 뺀 장비: 누르기 전에도, 보낸 직후 읽을 때도 처리 중·재부팅 중이고 새 명령을 받지 않은 장비만(그사이 끝난 장비는 판단 안 함)

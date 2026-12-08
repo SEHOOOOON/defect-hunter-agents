@@ -143,7 +143,36 @@ def _cond(rec: dict) -> str:
     v2 = b.get("v2") or {}
     busy = v2.get("processing") or []
     return (f"권한 {b.get('role')} · 통신 {'연결' if b.get('gateway_online') else '끊김'} · {'복수' if b.get('multi') else '단일'} 선택 · "
-            f"단위 {b.get('unit')} · 고른 장비 {b.get('selected')}" + (f" · 처리 중 장비 {busy}" if busy else ""))
+            f"단위 {b.get('unit')} · 고른 장비 {b.get('selected')}" + (f" · 처리 중 장비 {busy}" if busy else "") + _dev_cond(rec, b, v2))
+
+
+def _dev_cond(rec: dict, b: dict, v2: dict) -> str:
+    """고른 장비와 동작이 가리키는 장비 중 잠김·오류·재부팅 중·응답 없음인 것(2026-12-08 리허설: 이 사실이 없어
+    AI가 '오류 장비 현장 켜기 무시'·'재부팅 중 재부팅 무시'를 잘못으로 의심함)."""
+    a = rec.get("action") or {}
+    args = a.get("args") or {}
+    sel = b.get("selected") or []
+    ids = [x for x in (sel if isinstance(sel, list) else [sel]) if isinstance(x, int)]
+    ids += [x for x in ([args.get("dev_id")] + list(args.get("dev_ids") or [])) if isinstance(x, int)]
+    devs = {d.get("id"): d for d in b.get("devices") or [] if isinstance(d, dict)}
+    reb, nr = set(v2.get("rebooting") or []), set(v2.get("no_response") or [])
+    out = []
+    for i in dict.fromkeys(ids):
+        d = devs.get(i) or {}
+        f = (["잠김"] if d.get("locked") else []) + ([f"오류 {d.get('errorCode')}"] if d.get("errorCode") else []) +             (["재부팅 중"] if i in reb else []) + (["응답 없음 표시"] if i in nr else [])
+        if f:
+            out.append(f"{i}번 {'·'.join(f)}")
+    return f" · 장비 상태 {', '.join(out)}" if out else ""
+
+
+def pre_facts(internal: dict) -> dict:
+    """다시 해 보기의 전제 비교용: 마지막 동작 바로 앞의 통신·권한·재부팅 중·처리 중·잠김·오류(2026-12-08 사용자 결정 ①).
+    재부팅은 2초면 끝나서, 다시 해 볼 때 그 순간 장비가 재부팅 중이 아니었다면 '재현 안 됨'이 아니라 '전제 안 맞음'임."""
+    v2 = (internal or {}).get("v2") or {}
+    devs = [d for d in (internal or {}).get("devices") or [] if isinstance(d, dict)]
+    return {"통신": bool((internal or {}).get("gateway_online")), "권한": (internal or {}).get("role"),
+            "재부팅 중": sorted(v2.get("rebooting") or []), "처리 중": sorted(v2.get("processing") or []),
+            "잠김": sorted(d.get("id") for d in devs if d.get("locked")), "오류": sorted(d.get("id") for d in devs if d.get("errorCode"))}
 
 
 def build(records, shown: set | None = None, max_chars: int = 80000, ordered: bool = False) -> tuple[list[dict], set | list]:

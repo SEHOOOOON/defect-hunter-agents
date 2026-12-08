@@ -5,6 +5,7 @@
 - `matrix <quick|merged>`   : 실행 목록을 만들어 GitHub 출력 두 줄(matrix=…, ai_matrix=…)로 찍음. 계획 파일 evaluation/plans/클라우드.json도 씀.
                               quick = 빠른 확인(고친 판 v2에 '탐색 중 AI 미호출' 1번), merged = 본 평가(사본 n장, v2 판 4n + 2번·v1 판 4n + 6번),
                               rehearsal = 리허설(v2: 결함 없는 판 'AI 미호출' 2번 + 결함 8개 연습 사본·결함 없는 판 'AI 호출' 1번씩, 7,000동작 4번, D-132)
+                              recheck = 리허설 다시 확인(결함 없는 판 'AI 미호출'·'AI 호출' 씨앗 1번씩, 7,000동작 2번, D-134)
 - `check <실행 폴더>`         : 일 하나가 끝난 뒤 실패 규칙(분석 계획 v2 4절)으로 보고, 실패면 종료 코드 1(GitHub의 '실패한 일 다시 돌리기'가 그 일만 다시 돌림)
 - `collect <내려받은 폴더> <quick|merged>` : 일마다 내려받은 기록(run-<일>)을 runs/<일>로 옮기고 계획 파일에 '끝남'·'실패'를 적음.
                               공개 저장소의 사본 판 경로(boards/…)는 채점용 봉인 경로(p3-sealed/targets/…)로 바꿈
@@ -67,7 +68,11 @@ def jobs_for(kind: str) -> list[dict]:
                 ("A", "ai_team", "clean", 1), ("A", "ai_team", "MP-01", 1)]
         return [{"job": f"{p}-{g}-{s}", "group": g, "arm": arm, "budget": 7000, "seed": s, "run_id": None, "status": "대기",
                  "target": "clean" if g == "clean" else f"{PRACTICE}/{g}/virtual-controller.html"} for p, arm, g, s in rows]
-    raise SystemExit(f"실행 종류는 quick, smoke, merged 또는 rehearsal: {kind}")
+    if kind == "recheck":
+        # 2026-12-08 사용자 결정(D-134): 리허설 결함 없는 판 'AI 호출'에서 나온 15건을 고친 뒤, 결함 없는 판에서만 두 방식 1번씩 다시 봄
+        # (잘못된 신고가 줄었는지, 화면 고침으로 'AI 미호출'에 새 신고가 생기지 않았는지). 결함 8개 연습 사본은 찾는 쪽을 안 바꿔 다시 안 돌림
+        return [j for j in jobs_for("rehearsal") if j["group"] == "clean" and j["seed"] == 1]
+    raise SystemExit(f"실행 종류는 quick, smoke, merged, rehearsal 또는 recheck: {kind}")
 
 
 PRACTICE = "evaluation/practice_merged_v2"  # 봉인 밖 연습 사본(리허설용). v2 바탕(2026-12-05 연습 문제 10개를 v2 판에 합침, D-124). v1은 evaluation/practice_merged

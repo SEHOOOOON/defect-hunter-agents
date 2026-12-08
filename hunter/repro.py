@@ -19,6 +19,7 @@ from hunter import engine, oracle
 
 ROOT = Path(__file__).resolve().parents[1]
 EXEC_ERROR_RC = 3  # 재현 스크립트가 실행 오류로 멈춘 경우(재현도 비재현도 아님)
+PRE_RC = 4  # 증상은 안 나왔는데 마지막 동작 앞 조건이 원래 실행과 달랐던 경우(전제 안 맞음, 2026-12-08)
 
 
 def first_hit(browser: Browser, target: Path, steps: list[dict], rules: list[dict], want: dict,
@@ -178,12 +179,14 @@ def write_script(path: Path, rule: dict, violation: dict, steps: list[dict], tar
     return hashlib.sha256(text.encode("utf-8")).hexdigest().upper()
 
 
-def classify(returncode: int, stdout: str) -> bool | None:
+def classify(returncode: int, stdout: str) -> bool | str | None:
     """pytest 결과 → True(재현: 확인문이 실패) / False(통과) / None(실행 오류).
     2026-12-05(전체 점검 A2): 예전에는 '시험 실패 = 재현'이라 창 열기 시간 초과 같은 파이썬 오류도 재현으로 셌음(컴퓨터가 느릴 때
     거짓 재현). 재현 스크립트 틀은 모두 결과를 assert로만 내므로, 짧은 요약(-rf)의 실패 줄이 확인문 실패일 때만 재현으로 셈."""
     if returncode == 0:
         return False
+    if returncode == PRE_RC:
+        return "pre"
     if returncode == 1:
         fails = [ln for ln in (stdout or "").splitlines() if ln.startswith("FAILED ")]
         if fails and all(re.search(r" - (AssertionError|assert )", ln) for ln in fails):
@@ -194,7 +197,8 @@ def classify(returncode: int, stdout: str) -> bool | None:
 def run_script(path: Path, times: int = 2, env_target: Path | None = None, retries_on_exec_error: int = 2) -> list[bool | None]:
     """재현 스크립트를 따로 된 프로세스(새 창)에서 times번 돌립니다.
 
-    결과 목록: True = 재현(시험 실패), False = 재현 안 됨(통과), None = 실행 오류.
+    결과 목록: True = 재현(시험 실패), False = 재현 안 됨(통과), None = 실행 오류, "pre" = 전제 안 맞음(조건이 달라 확인 못 함).
+    전제 안 맞음도 실행 오류처럼 다시 돌려 봄(시간 조건은 다시 하면 맞을 수 있음). 끝내 안 맞으면 "pre"로 남김.
     """
     import os
     env = dict(os.environ)
@@ -213,8 +217,8 @@ def run_script(path: Path, times: int = 2, env_target: Path | None = None, retri
                 res = None
                 continue
             res = classify(r.returncode, r.stdout)
-            if res is not None:
-                break  # 실행 오류(버튼을 못 누름 등)일 때만 다시 돌림. 통과·실패는 그대로 씀
+            if res is not None and res != "pre":
+                break  # 실행 오류(버튼을 못 누름 등)·전제 안 맞음일 때만 다시 돌림. 통과·실패는 그대로 씀
         out.append(res)
     return out
 
@@ -404,6 +408,7 @@ STEPS = {steps!r}
 SYMPTOM = {symptom!r}
 QUOTE = {quote!r}
 ELEMENT = {element!r}
+PRE = {pre!r}   # 원래 실행에서 마지막 동작 바로 앞의 조건. 증상이 안 나왔는데 이번 조건이 다르면 '전제 안 맞음'(종료 코드 {pre_rc})
 
 
 def test_screen_suspect():
@@ -417,7 +422,9 @@ def test_screen_suspect():
                 rec = v.run(s)
                 if not rec["ok"]:
                     pytest.exit(f"실행 오류({{n}}번째 단계): {{rec['error']}}", returncode={rc})
-            before = screen_map.lines(v.read_state()["screen"])
+            st0 = v.read_state()
+            before = screen_map.lines(st0["screen"])
+            pre_now = screen_map.pre_facts(st0.get("internal"))
             last = v.run(STEPS[-1])
             if not last["ok"]:
                 pytest.exit(f"실행 오류(마지막 단계): {{last['error']}}", returncode={rc})
@@ -425,14 +432,20 @@ def test_screen_suspect():
             v.close()
             browser.close()
     if SYMPTOM == "wrong_text":
-        assert QUOTE not in screen_map.text_after(last), f"의심한 글이 다시 나옴: {{QUOTE}}"
+        hit = QUOTE in screen_map.text_after(last)
     else:
         after = screen_map.lines(last["state"]["screen"])
-        assert ELEMENT in after and before.get(ELEMENT) != after.get(ELEMENT), f"의심한 요소가 이번에도 안 바뀜: {{ELEMENT}}"
+        hit = not (ELEMENT in after and before.get(ELEMENT) != after.get(ELEMENT))
+    if not hit and PRE and pre_now != PRE:
+        pytest.exit(f"전제 안 맞음: 원래 {{PRE}} / 이번 {{pre_now}}", returncode={pre_rc})
+    if SYMPTOM == "wrong_text":
+        assert not hit, f"의심한 글이 다시 나옴: {{QUOTE}}"
+    else:
+        assert not hit, f"의심한 요소가 이번에도 안 바뀜: {{ELEMENT}}"
 '''
 
 
-def write_screen_script(path: Path, item: dict, steps: list, target: Path) -> str:
+def write_screen_script(path: Path, item: dict, steps: list, target: Path, pre: dict | None = None) -> str:
     """규칙 밖 탐색관 의심의 재현 스크립트(D-117): 절차를 새 창에서 다시 누르고, 잘못 나온 글이 다시 나오거나 그 요소가 또 안 바뀌면 실패."""
     try:
         rel = str(Path(target).resolve().relative_to(ROOT)).replace("\\", "/")
@@ -442,7 +455,7 @@ def write_screen_script(path: Path, item: dict, steps: list, target: Path) -> st
     sym = (f"잘못 나온 글 '{item.get('quote')}'" if item.get("symptom") == "wrong_text" else f"안 바뀐 화면 요소 '{item.get('element')}'")
     body = SCREEN_SCRIPT.format(symptom_txt=clean(sym), expectation=clean(item.get("expectation")), reason=clean(item.get("reason")),
                                 rc=EXEC_ERROR_RC, target_rel=rel, steps=steps, symptom=item.get("symptom"),
-                                quote=item.get("quote") or "", element=item.get("element") or "")
+                                quote=item.get("quote") or "", element=item.get("element") or "", pre=pre, pre_rc=PRE_RC)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(body, encoding="utf-8")
     return hashlib.sha256(body.encode("utf-8")).hexdigest().upper()

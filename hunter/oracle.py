@@ -182,6 +182,13 @@ def state_checks(a: dict) -> list[tuple]:
                 if m and not (61 <= int(m.group(1)) <= 86):
                     out.append(("R-TEMP-002-3", i["pending"].get("id"), "panel_temp", "61~86°F", s["panel_temp"], ""))
     text = s.get("area_text") or ""
+    # 사용자가 지은 이름(그룹·예약)은 화면 문구가 아님 → 영어 검사에서 뺌(2026-12-06 GitHub 리허설: AI가 그룹을 'B동'·'API그룹'으로
+    # 지었더니 'B'·'API'를 화면의 영어 문구로 신고함). 지금 있는 그룹·예약 이름 + 최근 이력에 따옴표로 남은 이름(지운 그룹의 안내 등)
+    v2 = i.get("v2") or {}
+    names = {str(x.get("name") or "") for x in list(v2.get("groups") or []) + list(v2.get("schedules") or []) if isinstance(x, dict)}
+    names |= {m for h in (v2.get("history_tail") or []) if isinstance(h, dict) for m in re.findall(r"'([^']{1,40})'", str(h.get("detail") or ""))}
+    for nm in sorted((n for n in names if n), key=len, reverse=True):
+        text = text.replace(nm, " ")
     words = {w for w in re.findall(r"[A-Za-z]+", text) if w not in GEN001_ALLOW}
     for w in sorted(words):
         out.append(("R-GEN-001", None, "text", "한글 화면(허용 목록 밖 영어 없음)", w, "제어 영역의 영어 문구"))
@@ -546,6 +553,14 @@ def semantic_observations(step: dict, pressed: set | None = None) -> list[dict]:
     pend = b["pending"]
     reqset = requested_fields(pend, bdev, sel, pressed)
     req = {k: [f for f in FIELDS if f in reqset and pend.get(f) != bdev[k].get(f)] for k in sel}
+    # 송풍·제습이 되는(또는 그대로인) 장비에는 온도를 적용하지 않는 것이 규칙(검사 코드 _apply_checks와 같음) → '온도 요청이 반영 안 됨'으로
+    # 넘기지 않고 따로 알림(2026-12-06 GitHub 리허설: 송풍 장비가 섞인 온도 올리기에서 판정관이 '일부 성공인데 전체 성공처럼 안내'로 신고)
+    temp_na = []
+    for k in sel:
+        mode_after = pend.get("mode") if "mode" in reqset else bdev[k].get("mode")
+        if "setTemp" in req[k] and mode_after not in TEMP_MODES:
+            req[k] = [f for f in req[k] if f != "setTemp"]
+            temp_na.append(k)
     got = {k: [f for f in req[k] if adev[k].get(f) == pend.get(f)] for k in sel}
     partial = [k for k in sel if req[k] and 0 < len(got[k]) < len(req[k])]
     none_applied = [k for k in sel if req[k] and not got[k]]
@@ -554,6 +569,7 @@ def semantic_observations(step: dict, pressed: set | None = None) -> list[dict]:
              "requested": {str(k): req[k] for k in sel if req[k]},
              "unchanged": [k for k in sel if k not in changed], "role": b["role"], "gateway_online": b["gateway_online"],
              "locked": [k for k in sel if bdev[k].get("locked")], "error": [k for k in sel if bdev[k].get("errorCode")],
+             "temp_not_applicable": temp_na,
              "toasts": [t["text"] for t in step.get("toasts", [])]}]
 
 

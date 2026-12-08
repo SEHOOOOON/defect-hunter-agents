@@ -48,7 +48,9 @@ def human_load(led: dict) -> dict:
     return {
         "새 신고": sum(1 for f in found if not f.get("known_issue")),
         "안내 애매": sem.get("ambiguous", 0) or 0,
-        "규칙 밖 의심": sum(1 for s in out.get("suspects") or [] if (s.get("repro") or {}).get("reproduced", 0) >= 1),
+        # 전제 안 맞음(조건이 달라 확인 못 함, 2026-12-08)도 버리지 않고 사람에게 넘어간 것으로 셈
+        "규칙 밖 의심": sum(1 for s in out.get("suspects") or [] if (s.get("repro") or {}).get("reproduced", 0) >= 1
+                       or (s.get("repro") or {}).get("precondition_failed", 0) > 0),
         "규칙 질문": len(out.get("rule_questions") or []),
         "두 번 중 한 번만": sum(1 for s in led.get("suspects", []) if str(s.get("status", "")).startswith("경합")),
         "알려진 결함 다시 찾음": sum(1 for f in found if f.get("known_issue")) + len(out.get("known_refound") or []),

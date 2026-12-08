@@ -42,7 +42,8 @@ def group_apply(observations: list[dict], per_group: int = 3) -> list[dict]:
             g["items"].append({"evidence_id": o["step"], "안내": text, "대상": o["targets"], "바뀐 장비": o["changed"],
                                "안 바뀐 장비": o["unchanged"], "요청한 필드(장비별)": o.get("requested", {}),
                                "일부만 반영된 장비": o.get("partial", []), "전혀 반영 안 된 장비": o.get("none_applied", []),
-                               "잠긴 대상": o["locked"], "오류 대상": o["error"]})
+                               "잠긴 대상": o["locked"], "오류 대상": o["error"],
+                               "송풍·제습이라 온도를 적용하지 않는 장비(규칙대로)": o.get("temp_not_applicable", [])})
     return list(groups.values())
 
 

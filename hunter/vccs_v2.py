@@ -50,7 +50,8 @@ READ_V2 = r"""() => {
     screen: {
       op_table: op, op_columns: head, filter_note: (document.getElementById('v2-filter-note') || {}).hidden === false ? document.getElementById('v2-filter-note').textContent.trim() : '',
       panel_note: (document.getElementById('v2-panel-note') || {}).textContent || '', visible_cards: vis,
-      today_list: tc('#v2-today li'), schedule_list: tc('#v2-sch-list tr'), group_list: tc('#v2-group-list tr'),
+      // 예약 목록은 켬·끔 체크도 읽음(2026-12-08 리허설: 예약을 껐는데 AI가 '목록 그대로'로 오해)
+      today_list: tc('#v2-today li'), schedule_list: [...document.querySelectorAll('#v2-sch-list tr')].map(e => { const c = e.querySelector('input[type=checkbox]'); return e.textContent.replace(/\s+/g, ' ').trim() + (c ? (c.checked ? ' [켬]' : ' [꺼 둠]') : ''); }), group_list: tc('#v2-group-list tr'),
       selinfo: (document.getElementById('v2-selinfo') || {}).textContent || '',
       group_tags: Object.fromEntries([...document.querySelectorAll('[id^=device-card-]')].map(c => [Number(c.id.split('-').pop()), (c.querySelector('.v2-grp') || {}).textContent || null])),
       badges: Object.fromEntries([...document.querySelectorAll('[id^=device-card-]')].map(c => [Number(c.id.split('-').pop()), [...c.querySelectorAll('.v2-badge')].map(b => b.textContent.trim())])),

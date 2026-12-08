@@ -5237,7 +5237,12 @@
           // 명령이 도착했을 때 장비가 오류 상태면 받지 않음(처리 중에 오류가 나면 명령이 오류를 덮어쓰던 것, 무작위 시험이 찾음)
           if (!d || V2.failIds.has(j.id) || V2.rebooting.has(j.id) || !isGatewayOnline || d.errorCode || d.status === 'ERROR') {
             failed.push(j.id); j.result = 'FAILED';
-            if (d && (d.errorCode || d.status === 'ERROR')) log('제어', j.id, `${source}오류 상태(${d.errorCode})라 적용되지 않음`);
+            // 실패 이유를 나눠 둠: 안내가 모두 '응답하지 않아'라고 하고 고장·통신 끊김·재부팅 중에도 '응답 없음' 표시를 붙였음
+            // (2026-12-08 GitHub 리허설 결함 없는 판에서 규칙 밖 탐색관이 찾음). '응답 없음'은 장비가 정말 답하지 않은 경우만
+            j.why = !isGatewayOnline ? 'offline' : (d && (d.errorCode || d.status === 'ERROR')) ? 'error' : V2.rebooting.has(j.id) ? 'reboot' : 'noresp';
+            if (j.why === 'error') log('제어', j.id, `${source}오류 상태(${d.errorCode})라 적용되지 않음`);
+            else if (j.why === 'offline') log('제어', j.id, `${source}통신 끊김 — 적용되지 않음`);
+            else if (j.why === 'reboot') log('제어', j.id, `${source}재부팅 중 — 적용되지 않음`);
             else { V2.noResp.add(j.id); log('제어', j.id, `${source}응답 없음 — 적용되지 않음`); }
           } else {
             j.keys.forEach(k => { d[k] = j.after[k]; }); j.result = 'DONE';
@@ -5252,6 +5257,14 @@
         }, delay);
       });
       return seq;
+    }
+    // 실패 안내: 모두 응답 없음이면 예전 문구, 이유가 섞이면 이유별로 장비를 나눠 적음(2026-12-08)
+    function failText(failed, jobs, verb) {
+      const why = id => (jobs.find(j => j.id === id) || {}).why || 'noresp';
+      if (failed.every(id => why(id) === 'noresp')) return `${jobs.length}대 중 ${failed.length}대가 응답하지 않아 ${verb}(${failed.map(name).join(', ')}).`;
+      const parts = [['noresp', '응답 없음'], ['error', '오류 상태'], ['offline', '통신 끊김'], ['reboot', '재부팅 중']]
+        .map(([k, l]) => { const x = failed.filter(id => why(id) === k); return x.length ? `${l}: ${x.map(name).join(', ')}` : ''; }).filter(Boolean).join(' · ');
+      return `${jobs.length}대 중 ${failed.length}대가 ${verb}(${parts}).`;
     }
     // 처리 중·재부팅 중 장비를 안내에서 나눠 부름(2026-12-05 사용자 결정 U-20). 서버 모드도 씀(window.__v2busyNote)
     function busyWhy(ids) {
@@ -5279,7 +5292,9 @@
       const before = new Map(ids.map(id => [id, { ...dev(id) }]));
       const msgs = [];
       const realToast = window.showToast;
-      const fixCount = (m, n) => m.replace(/\d+대에 일부만 적용되었습니다\.?\s*/, n ? `${n}대에 일부만 적용되었습니다. ` : '').trim();
+      // 숫자는 앞 문장('N대 적용 완료' 등)에만 두고 여기서는 '일부만 적용'의 뜻만 남김(2026-12-06 GitHub 리허설: 'N대 적용 완료 N대에 일부만
+      // 적용되었습니다'처럼 숫자가 두 번 나와 뜻이 흐려진다고 AI가 짚음). 보낸 장비가 없으면 지움
+      const fixCount = (m, n) => m.replace(/\d+대에 일부만 적용되었습니다\.?\s*/, n ? '일부만 적용되었습니다. ' : '').trim();
       window.showToast = (m, w) => msgs.push([m, w]);
       try { origApply(); } finally { window.showToast = realToast; }
       const busyChanged = busy.filter(id => CONTROL.some(k => before.get(id)[k] !== dev(id)[k]));
@@ -5310,8 +5325,9 @@
       const blockNote = msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + fixCount(m, jobs.length)).join('');   // 성공 안내는 처리가 끝난 뒤 v2가 따로 냄. 따로 띄우면 바로 다음 안내가 덮으므로 이어 붙임
       dispatchJobs(jobs, '', (failed, _j, cancelled) => {
         const cn = cancelled.length ? `${failed.length ? ' ' : `${jobs.length}대 중 `}${cancelled.length}대는 건물 전체 끄기로 취소되었습니다(${cancelled.map(name).join(', ')}).` : '';
-        if (failed.length) realToast(`${jobs.length}대 중 ${failed.length}대가 응답하지 않아 적용되지 않았습니다(${failed.map(name).join(', ')}).${cn}`, true);
-        else if (cancelled.length) realToast(cn, true);
+        // 응답 없음·취소 안내에도 뺀 장비·막힌 장비를 남김(2026-12-06 GitHub 리허설: 잠긴 장비가 막혔는데 마지막 안내가 '응답하지 않아'만 말함)
+        if (failed.length) realToast(`${failText(failed, jobs, '적용되지 않았습니다')}${cn}${skipNote}${blockNote}`, true);
+        else if (cancelled.length) realToast(`${cn}${skipNote}${blockNote}`, true);
         // 마지막 안내에도 뺀 장비·막힌 장비를 남김(2026-12-06 페이지 점검 6: 예전엔 '1대 적용 완료'만 남아 앞 안내의 '뺀 장비'가 덮였음.
         // 서버 모드는 이미 붙였음 → 두 모드를 같게)
         else realToast(`${jobs.length}대 적용 완료${skipNote}${blockNote}`, !!busy.length || !!blockNote);
@@ -5319,6 +5335,11 @@
       realToast(`${jobs.length}대에 명령을 보냈습니다. 처리 중…${skipNote}${blockNote}`, !!busy.length || !!blockNote);
     };
 
+    // 카드를 고르거나 뺄 때도 '선택 N대'·패널 안내를 바로 맞춤(2026-12-08 GitHub 리허설: 선택을 바꿔도 화면이 다시 그려질 때까지 예전 수가 남았음)
+    const origSelectUnit = window.selectUnit;
+    window.selectUnit = function (...args) { const r = origSelectUnit.apply(this, args); try { refreshDash(); } catch (e) { } return r; };
+    const origToggleMulti = window.toggleMultiSelectMode;   // 복수 선택을 끄고 켤 때도 같음
+    window.toggleMultiSelectMode = function (...args) { const r = origToggleMulti.apply(this, args); try { refreshDash(); } catch (e) { } return r; };
     // ---------- 카드 꾸미기(그룹·처리 중·재부팅, 상태 거르기) ----------
     const origRender = window.renderGrid;
     window.renderGrid = function () {
@@ -5538,7 +5559,7 @@
       dispatchJobs(jobs, '건물 전체 끄기 · ', (failed, _j, cancelled) => {
         if (cancelled.length === jobs.length) return;   // 다시 누른 건물 전체 끄기가 이 명령을 이어받음(그쪽이 결과를 알림)
         const cn = cancelled.length ? ` ${cancelled.length}대는 다시 누른 건물 전체 끄기가 이어서 처리합니다.` : '';
-        showToast(failed.length ? `건물 전체 끄기: ${jobs.length}대 중 ${failed.length}대가 응답하지 않아 꺼지지 않았습니다(${failed.map(name).join(', ')}).${cn}`
+        showToast(failed.length ? `건물 전체 끄기: ${failText(failed, jobs, '꺼지지 않았습니다')}${cn}`
                                 : `건물 전체 끄기: ${jobs.length - cancelled.length}대 꺼짐${cn}`, !!failed.length);
       });
       showToast(`건물 전체 끄기: ${jobs.length}대에 보냈습니다(잠긴·처리 중 장비 포함).`);
