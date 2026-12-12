@@ -12,7 +12,7 @@
   열지 못함이면 그 일은 '실패'. 실패한 일은 같은 씨앗으로 한 번만 다시(`run --retry-failed`), 두 번 실패하면 '실패'로 결과표에 남김.
 
 실행:
-  python -m evaluation.run_eval plan merged evaluation/plans/본평가_v2.json → 본 평가 계획(합친 사본; v2 판 4n + 2번, v1 판 4n + 6번)
+  python -m evaluation.run_eval plan merged evaluation/plans/본평가_v2.json → 본 평가 계획(합친 사본; v2 판 3n + 2번, v1 판 4n + 6번)
   python -m evaluation.run_eval plan main  evaluation/plans/본평가.json [--ai-cap 70] → (옛) 결함 하나씩 판 85번 계획(분석 계획 v1)
   python -m evaluation.run_eval plan rehearsal evaluation/plans/리허설.json  → 개발용 변형판으로 작은 리허설 계획
   python -m evaluation.run_eval plan mutants evaluation/plans/변이.json      → 자동 변이판 'AI 없이' 짧게(결과표와 따로)
@@ -83,7 +83,7 @@ def mutant_plan() -> list[dict]:
 def merged_plan(copies: list[dict] | None = None, targets: str = "p3-sealed/targets", budget: int = 7000) -> list[dict]:
     """분석 계획 v2 3절(D-61·D-62): 합친 사본 n장 × ('탐색 중 AI 미호출' 씨앗 1·2·3 + '탐색 중 AI 호출' 씨앗 1)
     + 고친 판 v2 두 방식 1번씩 + 맨 뒤에 첫째 보통 결함 사본·첫째 어려운 결함 사본의 'AI 호출' 씨앗 2·3 = 4n + 6번(v1 판).
-    v2 판(분석계획_v2판, D-109): 사본마다 'AI 호출' 씨앗 1·2·3 + 'AI 미호출' 씨앗 1 + 고친 판 두 방식 1번씩 = 4n + 2번.
+    v2 판(분석계획_v2판, D-109·D-137): 사본마다 'AI 호출' 씨앗 1·2 + 'AI 미호출' 씨앗 1 + 고친 판 두 방식 1번씩 = 3n + 2번.
     순서: ① 사본마다 AI 호출 1·미호출 1을 번갈아 → ② v2 → ③ 미호출 2·3 → ④ AI 호출 2·3(사용자: 늘어난 실행은 맨 뒤).
     사본 목록은 합치기(evaluation/merge_bank.py)가 봉인 폴더에 남긴 targets/사본_목록.json(이름·종류만).
     targets: 사본 판 폴더(봉인 'p3-sealed/targets', 연습 'evaluation/practice_merged/targets', 클라우드 'boards')."""
@@ -106,8 +106,8 @@ def merged_plan(copies: list[dict] | None = None, targets: str = "p3-sealed/targ
         add("code_only", c["name"], 1)
     add("ai_team", "clean", 1)
     add("code_only", "clean", 1)
-    if v2:   # v2(D-109): 'AI 호출'이 주인공 → 사본마다 AI 호출 씨앗 2·3을 더함(3번 중 2번 이상 = 찾음). 'AI 미호출'은 씨앗 1만(짝 비교용)
-        for seed in (2, 3):
+    if v2:   # v2(D-109): 'AI 호출'이 주인공 → 사본마다 AI 호출 씨앗 2를 더함(2번 중 1번 이상 = 찾음, D-137 — 예전엔 씨앗 2·3, 3번 중 2번). 'AI 미호출'은 씨앗 1만(짝 비교용)
+        for seed in (2,):
             for c in copies:
                 add("ai_team", c["name"], seed)
         return jobs

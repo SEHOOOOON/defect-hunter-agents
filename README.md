@@ -131,7 +131,7 @@
 | `python -m evaluation.seal build` / `refill --author-model claude-sonnet-5-5` | 시험 문제 명세를 v2 위에 다시 덧입힘(3방향 합치기) / v2로 옮기며 줄어든 몫만 다시 출제(수만 찍힘). `--author-model`로 출제 모델을 바꿈(출처 섞기) | refill만 출제자 1회 |
 | `python -m evaluation.mutants make 40` / `tally evaluation/plans/변이.json` | v2에 흔한 실수 모양을 하나씩 넣은 자동 변이판 40개 / 변이 실행이 끝난 뒤 잡힌 수(연습용, 본 평가 점수 아님) | 없음 |
 | `python -m evaluation.merge_bank [--count-only]` | 시험 문제 결함을 사본 몇 장으로 합침(같은 모양·가림이면 다음 사본, 순서 기록). `--count-only`는 같은 모양 겹침 수만. `--practice 폴더`는 연습 문제판으로 연습 사본(봉인 밖) | 없음 |
-| `python -m evaluation.run_eval plan merged evaluation/plans/본평가_v2.json` | 본 평가 계획. v2 판(`docs/고정/분석계획_v2판.md`): 사본마다 'AI 호출' 3번 + 'AI 미호출' 1번 + 고친 판 두 방식 1번씩 = 4n + 2번(D-109). v1 판이면 옛 4n + 6번. `plan main …`은 옛 85번 계획, `plan mutants …`는 변이판 계획 | 없음 |
+| `python -m evaluation.run_eval plan merged evaluation/plans/본평가_v2.json` | 본 평가 계획. v2 판(`docs/고정/분석계획_v2판.md`): 사본마다 'AI 호출' 2번 + 'AI 미호출' 1번 + 고친 판 두 방식 1번씩 = 3n + 2번(D-109·D-137). v1 판이면 옛 4n + 6번. `plan main …`은 옛 85번 계획, `plan mutants …`는 변이판 계획 | 없음 |
 | `python -m evaluation.run_eval run evaluation/plans/본평가_v2.json --worker 1 [--retry-failed]` | 본 평가 실행기. 창 여러 개에서 `--worker 1·2·3`으로 띄우면 표시 파일로 일을 나눠 가져감. 실패 규칙(분석 계획 v2 4절)으로 '실패'를 적고, `--retry-failed`는 한 번 실패한 일만 같은 씨앗으로 다시 | 계획대로 |
 | `python -m evaluation.report evaluation/plans/본평가.json` | 결과표(다수결·정확 이항 구간·놓친 원인·사람에게 넘어간 것) | 없음 |
 | `python -m evaluation.sheet2 evaluation/plans/본평가.json` | 본 평가 뒤 **시트 2**: 심은 결함과 안 맞은 신고·v2 신고·규칙 밖 의심·규칙 질문을 같은 질문끼리 묶고, '찾음' 맞춤 중 무작위 5개 점검 | 없음 |

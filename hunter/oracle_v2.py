@@ -360,7 +360,7 @@ def action_checks(step: dict, ctx: CtxV2) -> list[tuple]:
         ids = next((g["ids"] for g in bv.get("groups", []) if "G:" + g["name"] == key), []) if key.startswith("G:") else [i for i in bd if _group_of(bv, i) is None]
         nr = set(av.get("no_response", []))
         for i in ids:
-            if i in bv.get("processing", []):
+            if i in bv.get("processing", []) or i in _reboot_ended(b, a):
                 continue   # 앞 명령이 끝나며 값이 바뀔 수 있음. 이 장비에 새로 보내지 않았는지는 R-CMD-002-1(명령 기록)이 봄
             d0, d1 = bd[i], ad[i]
             blocked = d0.get("locked") or d0.get("errorCode") or i in bv.get("processing", []) or i in bv.get("rebooting", [])
@@ -399,7 +399,7 @@ def action_checks(step: dict, ctx: CtxV2) -> list[tuple]:
         key = args["key"]
         ids = set(range(1, len(bd) + 1)) if key == "ALL" else set(next((g["ids"] for g in bv.get("groups", []) if "G:" + g["name"] == key), [])) if key.startswith("G:") else {i for i in bd if _group_of(bv, i) is None}
         for i in bd:   # R-GRP-005-4 그룹 밖 장비 그대로
-            if i not in ids and i not in bv.get("processing", []):
+            if i not in ids and i not in bv.get("processing", []) and i not in _reboot_ended(b, a):
                 for f in CONTROL:
                     if ad[i].get(f) != bd[i].get(f):
                         out.append(("R-GRP-005-4", i, f, bd[i].get(f), ad[i].get(f), "일괄 대상 밖은 그대로"))
@@ -563,6 +563,11 @@ def action_checks(step: dict, ctx: CtxV2) -> list[tuple]:
         out += api_checks(step, b, a)
     out += _guarded(ctx, "v2 추가 판정", lambda: _six_checks(step, b, a, name, ctx)) or []
     return out
+
+
+def _reboot_ended(b, a) -> set:
+    """이 단계 안에서 재부팅이 끝난 장비. 끝난 뒤 값은 재부팅 끝 검사(ctx.reboot)가 보므로 '그대로' 검사에서 뺌."""
+    return set(_v2(b).get("rebooting", [])) - set(_v2(a).get("rebooting", []))
 
 
 def _guarded(ctx, group, fn):
@@ -879,8 +884,8 @@ def api_checks(step, b, a) -> list[tuple]:
             if want[0] == 202:
                 rid = "R-API-001-1"
             out.append((rid, i, "api.status", f"{want[0]} {want[1] or ''}".strip(), f"{st} {code or ''}".strip(), f"PATCH {path} {body}"))
-        elif want[0] >= 400:
-            for f in CONTROL:
+        elif want[0] >= 400:   # 거부된 요청: 없는 장비(404)는 볼 값이 없고, 이 단계에 재부팅이 끝난 장비는 재부팅 끝 검사가 봄
+            for f in (CONTROL if i in bd and i not in _reboot_ended(b, a) else ()):
                 if ad[i].get(f) != bd[i].get(f) and i not in _v2(b).get("processing", []):
                     out.append(("R-API-002-1", i, f, bd[i].get(f), ad[i].get(f), "거부된 요청은 값 그대로"))
         elif i not in _v2(a).get("no_response", []):
@@ -917,9 +922,14 @@ def _api_more(method, path, body, role, st, resp, b, a, api) -> list[tuple]:
         ids = body.get("deviceIds")
         okids = isinstance(ids, list) and ids and all(isinstance(x, int) and x in bd for x in ids)
         other = [x for x in (ids or []) if isinstance(x, int) and _group_of(bv, x) not in (None, nm)]
-        want = ((403, "FORBIDDEN", "R-AUTH-001-V2-2") if role == "VIEWER" else (400, "BAD_REQUEST", "R-GRP-002-4") if not nm or len(nm) > 12 or not okids
-                else (409, "DUPLICATE", "R-GRP-002-5") if any(g["name"] == nm for g in bv.get("groups", [])) else (409, "IN_OTHER_GROUP", "R-GRP-001-4") if other
-                else (201, None, "R-API-001-1"))
+        bad_nm = not nm or len(nm) > 12
+        dup = bool(nm) and any(g["name"] == nm for g in bv.get("groups", []))
+        # 2026-12-10 사용자 결정(D-136): 보기 전용(403)이 먼저, 그 밖의 오류가 여럿 맞으면 그중 어느 것으로 답해도 맞음
+        # (2026-12-12 올릴 변경 검토: 예전엔 '장비 번호 틀림 + 이름 중복' 한 경우만 받아 줬음 → 맞는 오류 모두로 넓힘)
+        fits = ([(403, "FORBIDDEN", "R-AUTH-001-V2-2")] if role == "VIEWER" else
+                [x for x, hit in (((400, "BAD_REQUEST", "R-GRP-002-4"), bad_nm or not okids), ((409, "DUPLICATE", "R-GRP-002-5"), dup),
+                                  ((409, "IN_OTHER_GROUP", "R-GRP-001-4"), bool(other))) if hit])
+        want = next((x for x in fits if x[0] == st and x[1] == code), fits[0] if fits else (201, None, "R-API-001-1"))
     elif method == "DELETE" and p0.startswith("/api/groups/"):
         nm = p0.split("/", 3)[3]
         exists = any(g["name"] == nm for g in bv.get("groups", []))
@@ -994,6 +1004,8 @@ def _patched_for_v1(step: dict) -> dict:
     '기다리지 않고 적용' 단계 자체는 아직 반영 전이라 v1 적용 검사를 하지 않음. v2 동작은 v1 검사에 없는 이름이라 그대로 지나감."""
     st = copy.deepcopy(step)
     busy = set(_v2(st["before"]).get("processing", [])) | set(_v2(st["before"]).get("rebooting", []))
+    sel0 = st["before"]["internal"].get("selected") or []
+    st["all_busy"] = bool(sel0) and all(i in busy for i in sel0)   # 아래에서 선택을 줄이기 전 값(편집 기억 판단용)
     if st.get("state"):   # 이번에 응답하지 않은 장비(응답 없음)는 값이 안 바뀌는 게 맞음 → v1 적용 검사에서 빼고 R-CMD-003-1이 봄
         # 이번 단계에 새로 응답 없음이 됐거나 이번에 명령을 받은 장비만 뺌(2026-12-06 판정 점검 1: 예전엔 오래전부터 응답 없음인
         # 장비를 모든 단계에서 빼서, 그 장비 값이 멋대로 바뀌는 결함을 못 잡았음)

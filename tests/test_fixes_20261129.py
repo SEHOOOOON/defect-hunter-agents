@@ -62,14 +62,16 @@ def test_본_평가_실행표_순서와_수(monkeypatch):
 
 
 def test_v2_본_평가_실행표(monkeypatch):
-    """v2(D-109 'AI 호출이 주인공'): 사본마다 AI 호출 씨앗 1·2·3 + AI 미호출 씨앗 1, 결함 없는 판 두 방식 1번씩 = 4n + 2번."""
+    """v2(D-109 'AI 호출이 주인공'): 사본마다 AI 호출 씨앗 1·2·3 + AI 미호출 씨앗 1, 결함 없는 판 두 방식 1번씩 = 3n + 2번(D-137, 사본마다 AI 호출 씨앗 1·2)."""
     monkeypatch.setattr(run_eval, "_v2_eval", lambda: True)
     copies = [{"name": "MN-01", "kind": "보통"}, {"name": "MN-02", "kind": "보통"}, {"name": "MH-01", "kind": "어려움"}]
     jobs = run_eval.merged_plan(copies)
-    assert len(jobs) == 4 * len(copies) + 2 and len({j["job"] for j in jobs}) == len(jobs)
-    assert sum(1 for j in jobs if j["arm"] == "ai_team" and j["target"] != "clean") == 3 * len(copies)
+    assert len(jobs) == 3 * len(copies) + 2 and len({j["job"] for j in jobs}) == len(jobs)
+    assert sum(1 for j in jobs if j["arm"] == "ai_team" and j["target"] != "clean") == 2 * len(copies)
     assert sum(1 for j in jobs if j["arm"] == "code_only" and j["target"] != "clean") == len(copies)
     assert [(j["arm"], j["seed"]) for j in jobs[:2]] == [("ai_team", 1), ("code_only", 1)]   # 짝 비교가 먼저
+    assert sorted((j["arm"], j["seed"]) for j in jobs if j["target"] == "clean") == [("ai_team", 1), ("code_only", 1)]
+    assert {j["seed"] for j in jobs if j["arm"] == "ai_team"} == {1, 2}
 
 
 def test_실행_보고서는_재현_스크립트_없는_신고도_씀(tmp_path):

@@ -30,6 +30,10 @@ def _find_cli() -> Path:
 
 CLAUDE_EXE = _find_cli()
 DEFAULT_MODEL = "claude-opus-5-5"
+# 2026-12-12 사용자 결정(D-137, 사용량 줄이기): 탐색 중에 부르는 역할의 생각 수준(CLI --effort).
+# 규칙 밖 탐색관은 심지 않은 진짜 결함을 찾은 역할이라 CLI 기본값 그대로, 나머지 세 역할만 medium(사용자 '규칙 밖 탐색관만 기본값, 나머지는 미디움').
+# 표에 없는 역할(본 평가 전에 한 번 쓰는 기준 정리관, 꺼 둔 원인 분석관)은 기본값
+EFFORT_BY_ROLE = {"탐색 설계관": "medium", "의미 판정관": "medium", "의미 판정관(기준 밖 검토)": "medium"}
 FORBIDDEN_ARGS = {"--bare", "--dangerously-skip-permissions"}
 
 
@@ -141,7 +145,7 @@ def _child_env() -> dict:
     return env
 
 
-def build_args(system_prompt: str, schema: dict, model: str, max_turns: int) -> list[str]:
+def build_args(system_prompt: str, schema: dict, model: str, max_turns: int, effort: str | None = None) -> list[str]:
     # --system-prompt-file은 이 CLI(2.1.332) 도움말에 없어서 지침 내용을 직접 넘깁니다.
     # --max-turns는 도움말에는 없지만 0단계 시험 호출에서 동작을 확인했습니다.
     # CLI는 '$schema'(2020-12 판 표시)를 받아들이지 않아서, 넘길 때만 뺍니다(2026-11-27 확인).
@@ -158,7 +162,7 @@ def build_args(system_prompt: str, schema: dict, model: str, max_turns: int) -> 
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--system-prompt", system_prompt,
-    ]
+    ] + (["--effort", effort] if effort else [])
     bad = FORBIDDEN_ARGS.intersection(args)
     if bad:
         raise ClaudeCallError(f"금지된 옵션: {sorted(bad)}")
@@ -196,7 +200,7 @@ def _call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
     while attempt < 2:
         attempt += 1
         with tempfile.TemporaryDirectory(prefix="dh_call_") as work:
-            args = build_args(prompt_text, schema, model, max_turns)
+            args = build_args(prompt_text, schema, model, max_turns, EFFORT_BY_ROLE.get(role))
             t0 = time.time()
             try:
                 proc = subprocess.run(args, input=user_input, capture_output=True, text=True, encoding="utf-8",
@@ -208,7 +212,7 @@ def _call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
                                 "result": f"시간 초과({timeout_s}초)", "stderr": ""})
                 continue
             seconds = round(time.time() - t0, 1)
-        rec = {"role": role, "prompt_version": _sha12(prompt_text), "model": model, "attempt": attempt,
+        rec = {"role": role, "prompt_version": _sha12(prompt_text), "model": model, "effort": EFFORT_BY_ROLE.get(role) or "기본", "attempt": attempt,
                "seconds": seconds, "input_tokens": 0, "output_tokens": 0, "cache_creation_tokens": 0,
                "cache_read_tokens": 0, "total_cost_usd": None, "num_turns": None, "result": "error",
                "stderr": proc.stderr.strip()[:300]}

@@ -324,6 +324,16 @@ def _quick_power_applied(step: dict, sel_a: list) -> bool:
     return any(i not in busy for i in sel_a)
 
 
+def _all_busy(step: dict) -> bool:
+    if "all_busy" in step:
+        return step["all_busy"]
+    b = (step.get("before") or {}).get("internal") or {}
+    v2 = b.get("v2") or {}
+    sel = b.get("selected") or []
+    busy = set(v2.get("processing") or []) | set(v2.get("rebooting") or [])
+    return bool(sel) and all(i in busy for i in sel)
+
+
 def update_pressed(step: dict, ctx: Ctx) -> None:
     """누른 값 기억: 패널 단추는 더하고, 대기값을 장비 상태로 다시 맞추는 동작은 지움.
     2026-11-29(검수): 전이 검사 안에 있으면 검사가 이상한 상태에서 멈출 때 기억이 갱신되지 않아 다음 적용 판정이 어긋남 → 따로 늘 함."""
@@ -334,7 +344,9 @@ def update_pressed(step: dict, ctx: Ctx) -> None:
              "temp_up": "setTemp", "temp_down": "setTemp"}.get(name)
     if press:
         ctx.pressed = (ctx.pressed or set()) | {press}
-    elif name in RESYNC_ACTIONS:
+    elif name in RESYNC_ACTIONS or name == "v2:apply_nowait":
+        if name in ("apply", "v2:apply_nowait") and _all_busy(step):
+            return   # 고른 장비가 모두 처리 중·재부팅 중이면 페이지가 적용 전에 멈춰 편집이 남음
         ctx.pressed = set()
     elif name in RESYNC_IF_SELECTION_CHANGED or name in RESYNC_IF_SHOWN_CHANGED:
         b, a = (step.get("before") or {}).get("internal") or {}, (step.get("state") or {}).get("internal") or {}

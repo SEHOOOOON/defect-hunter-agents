@@ -127,8 +127,16 @@ def _change_sig(rec: dict) -> tuple:
     pend = bi["pending"]
     if name == "apply":
         res = Counter()
+        # 요청한 값 = 패널 값이 기준 장비(패널이 보여 주던 장비)와 다른 것, 또는 실제로 어떤 대상이 그 값으로 바뀐 것.
+        # 2026-12-10 리허설 다시 확인: 예전엔 패널의 모든 값을 요청으로 세어, 누르지 않은 값(기준 장비 값)이 다른 장비와 다르기만 해도
+        # '반영 안 됨'으로 적었고(송풍·제습 장비의 온도도), 기준 밖 검토 AI가 '일부만 됐는데 적용 완료'라는 헛의심을 냈음
+        refb = bdev.get(pend.get("id")) or {}
+        asked = {f for f in FIELDS if (refb and pend.get(f) != refb.get(f))
+                 or any(k in adev and adev[k].get(f) == pend.get(f) != bdev[k].get(f) for k in bi["selected"] if k in bdev)}
         for k in bi["selected"]:
-            req = [f for f in FIELDS if pend.get(f) != bdev[k].get(f)]
+            mode_after = pend.get("mode") if "mode" in asked else bdev[k].get("mode")
+            req = [f for f in FIELDS if f in asked and pend.get(f) != bdev[k].get(f)
+                   and not (f == "setTemp" and mode_after in ("FAN", "DRY"))]   # 송풍·제습은 규칙대로 온도를 안 씀
             got = [f for f in req if adev[k].get(f) == pend.get(f)]
             res["요청 없음" if not req else "모두 반영" if len(got) == len(req) else "일부 반영" if got else "반영 안 됨"] += 1
             extra = [f for f in DEV_FIELDS if f not in req and adev[k].get(f) != bdev[k].get(f)]

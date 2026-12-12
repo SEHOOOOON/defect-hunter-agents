@@ -5130,7 +5130,10 @@
     window.__v2 = V2;
     const dev = id => devices.find(d => d.id === id);
     // 받침에 따라 '을/를'(2026-12-03 AI 의미 판정관이 찾음: '로비'을)
-    const josaObj = w => { const c = (w || '').trim().slice(-1).charCodeAt(0); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '을' : '를'; };
+    // 숫자·영어로 끝나는 이름은 읽는 소리로 받침을 봄(2026-12-10 리허설 다시 확인: '층1'를). 숫자 0·1·3·6·7·8(영·일·삼·육·칠·팔), 영어 L·M·N·R(엘·엠·엔·알)은 받침 있음
+    const josaObj = w => { const t = (w || '').trim(), c = t.slice(-1).charCodeAt(0);
+      if (c >= 0xAC00 && c <= 0xD7A3) return (c - 0xAC00) % 28 ? '을' : '를';
+      return /[013678LMNRlmnr]$/.test(t) ? '을' : '를'; };
     // 층은 없앰(D-92). 장비는 그룹 하나에만 들어감
     const groupOf = id => { const g = V2.groups.find(x => x.ids.includes(id)); return g ? g.name : null; };
     const MODE_KO = { COOL: '냉방', HEAT: '난방', FAN: '송풍', DRY: '제습', AUTO: '자동' };
@@ -5295,8 +5298,29 @@
       // 숫자는 앞 문장('N대 적용 완료' 등)에만 두고 여기서는 '일부만 적용'의 뜻만 남김(2026-12-06 GitHub 리허설: 'N대 적용 완료 N대에 일부만
       // 적용되었습니다'처럼 숫자가 두 번 나와 뜻이 흐려진다고 AI가 짚음). 보낸 장비가 없으면 지움
       const fixCount = (m, n) => m.replace(/\d+대에 일부만 적용되었습니다\.?\s*/, n ? '일부만 적용되었습니다. ' : '').trim();
+      // 뺀 장비(처리 중·재부팅 중)를 원래 적용 코드가 에러·잠김 차단 수에도 세는 것을 바로잡음(2026-12-10 리허설 다시 확인: 고른 14대인데
+      // '1대에 보냄 + 재부팅 중이라 뺀 1대 + LOCK 13대'로 합이 15). 원래 코드(고치지 않는 v1)와 같은 방법으로 요청 항목을 먼저 셈
+      const refDev0 = typeof pendingState !== 'undefined' && pendingState ? dev(pendingState.id) : null;
+      const req0 = (typeof editedFields === 'undefined' || !pendingState) ? [] : ['status', 'mode', 'setTemp', 'fanSpeed', 'locked'].filter(f => editedFields.has(f) && (f === 'setTemp'
+        ? (!refDev0 || pendingState.setTemp !== refDev0.setTemp) : ids.some(x => { const d = dev(x); return d && d[f] !== pendingState[f]; })));
+      const unlockReq = req0.includes('locked') && pendingState && pendingState.locked === false;
+      const bErr = busy.filter(id => dev(id).status === 'ERROR').length;
+      const bLock = busy.filter(id => dev(id).status !== 'ERROR' && dev(id).locked && !unlockReq).length;
+      const bPart = busy.filter(id => dev(id).status !== 'ERROR' && dev(id).locked && unlockReq && req0.some(f => f !== 'locked')).length;
+      const dropBusy = m => {
+        const sub = (s, re, n) => n ? s.replace(re, (all, k) => (+k - n > 0 ? all.replace(k, String(+k - n)) : '')) : s;
+        let s = sub(m, /에러 상태 (\d+)대는 제어가 차단됨/, bErr);
+        s = sub(s, /LOCK 상태 (\d+)대는 제어가 차단됨/, bLock);
+        s = sub(s, /LOCK 상태 (\d+)대는 잠금 해제만 반영되고 나머지는 차단됨/, bPart);
+        if (s === m) return m;
+        s = s.replace(/(,\s*)+/g, ', ').replace(/\.\s*,\s*/g, '. ').replace(/,\s*\./g, '.').replace(/\s+\./g, '.');
+        if (/일부만 적용되었습니다\.\.?$/.test(s)) return '';   // 남은 이유가 없음 → '일부만'이 아님
+        if (/^제어가 차단되었습니다\.\.?$/.test(s)) return '적용할 장비가 없습니다.';
+        return s;
+      };
       window.showToast = (m, w) => msgs.push([m, w]);
       try { origApply(); } finally { window.showToast = realToast; }
+      if (bErr || bLock || bPart) { msgs.forEach(x => { x[0] = dropBusy(x[0]); }); for (let k = msgs.length - 1; k >= 0; k--) if (!msgs[k][0]) msgs.splice(k, 1); }
       const busyChanged = busy.filter(id => CONTROL.some(k => before.get(id)[k] !== dev(id)[k]));
       busy.forEach(id => Object.assign(dev(id), before.get(id)));   // 처리 중인 장비는 이번 적용에서 뺌
       const skipNote = busyNote(busy);
@@ -5324,10 +5348,13 @@
       // 예전엔 '1대에 명령을 보냈습니다 … 2대에 일부만 적용'처럼 한 안내에 두 수가 어긋났음)
       const blockNote = msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + fixCount(m, jobs.length)).join('');   // 성공 안내는 처리가 끝난 뒤 v2가 따로 냄. 따로 띄우면 바로 다음 안내가 덮으므로 이어 붙임
       dispatchJobs(jobs, '', (failed, _j, cancelled) => {
+        // '일부만 적용'은 실제로 적용된 장비가 있을 때만(2026-12-10: 12-08 고침의 부작용 — 모두 응답 없음·취소인데 '일부만 적용되었습니다'가 붙었음)
+        const appliedN = Math.max(0, jobs.length - failed.length - cancelled.length);
+        const blockNoteF = appliedN === jobs.length ? blockNote : msgs.filter(([m]) => /차단|일부|제외/.test(m)).map(([m]) => ' ' + fixCount(m, appliedN)).join('');
         const cn = cancelled.length ? `${failed.length ? ' ' : `${jobs.length}대 중 `}${cancelled.length}대는 건물 전체 끄기로 취소되었습니다(${cancelled.map(name).join(', ')}).` : '';
         // 응답 없음·취소 안내에도 뺀 장비·막힌 장비를 남김(2026-12-06 GitHub 리허설: 잠긴 장비가 막혔는데 마지막 안내가 '응답하지 않아'만 말함)
-        if (failed.length) realToast(`${failText(failed, jobs, '적용되지 않았습니다')}${cn}${skipNote}${blockNote}`, true);
-        else if (cancelled.length) realToast(`${cn}${skipNote}${blockNote}`, true);
+        if (failed.length) realToast(`${failText(failed, jobs, '적용되지 않았습니다')}${cn}${skipNote}${blockNoteF}`, true);
+        else if (cancelled.length) realToast(`${cn}${skipNote}${blockNoteF}`, true);
         // 마지막 안내에도 뺀 장비·막힌 장비를 남김(2026-12-06 페이지 점검 6: 예전엔 '1대 적용 완료'만 남아 앞 안내의 '뺀 장비'가 덮였음.
         // 서버 모드는 이미 붙였음 → 두 모드를 같게)
         else realToast(`${jobs.length}대 적용 완료${skipNote}${blockNote}`, !!busy.length || !!blockNote);
@@ -6480,7 +6507,10 @@
     // ---------- 그룹·예약·시계·현장 사건 → 서버 ----------
     const sel = () => (isMultiSelectMode ? selectedUnitIds : [selectedUnitId]).filter(x => x != null);
     // 받침에 맞는 조사(화면 모드 josaObj와 같음, 2026-12-06 페이지 점검 5: 예전엔 서버 모드만 '로비'을처럼 '을'로 고정)
-    const jo = w => { const c = String(w || '').trim().slice(-1).charCodeAt(0); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '을' : '를'; };
+    // 숫자·영어로 끝나는 이름은 읽는 소리로 받침을 봄(2026-12-10 리허설 다시 확인: '층1'를). 숫자 0·1·3·6·7·8(영·일·삼·육·칠·팔), 영어 L·M·N·R(엘·엠·엔·알)은 받침 있음
+    const jo = w => { const t = String(w || '').trim(), c = t.slice(-1).charCodeAt(0);
+      if (c >= 0xAC00 && c <= 0xD7A3) return (c - 0xAC00) % 28 ? '을' : '를';
+      return /[013678LMNRlmnr]$/.test(t) ? '을' : '를'; };
     async function simple(method, path, body, okMsg) {
       return write(async () => { const r = await call(method, path, body); if (r.status >= 400) showToast(errMsg(r), true); else if (okMsg) showToast(okMsg(r)); return r; });
     }

@@ -148,11 +148,12 @@ def cp_interval(k: int, n: int, conf: float = 0.95) -> tuple[float, float]:
 
 
 def consolidate(a: dict) -> None:
-    """같은 판을 여러 번 돌린 방식의 '찾음'을 다수결로 정함(분석 계획 2-2: 3번 중 2번 이상). 1번만 돌린 판은 1번 찾으면 찾음."""
+    """같은 판을 여러 번 돌린 방식의 '찾음' = 계획한 횟수의 절반 이상 찾음(3번 중 2번, 2번 중 1번, 1번 중 1번).
+    v1·v2 3번(분석 계획 2-2)은 예전 다수결과 같고, v2 본 평가 2번(D-137)은 2번 중 1번 이상."""
     for key in set(a["hits"]) | set(a["miss_d"]):
         # 분모는 계획한 횟수(무효·실패 실행 포함, 2026-12-05 전체 점검 C4: 예전엔 유효 실행 수라 3번 중 2번이 무효면 1번 찾음도 '찾음')
         tries, hits = max(a["tries"][key[0]], a.get("planned", {}).get(key[0], 0)), a["hits"].get(key, 0)
-        if hits * 2 > tries:
+        if hits and hits * 2 >= tries:
             a["defects"][key] = {**a["found_d"][key], "hits": f"{hits}/{tries}"}
         else:
             base = a["miss_d"].get(key) or a["found_d"][key]
@@ -290,8 +291,8 @@ def render(res: dict) -> str:
          "- 분모는 그 방식으로 **실제로 돌려 본 판**의 결함만 셉니다. 아직 안 돌려 본 판은 '안 돌림'으로 적고 점수에 넣지 않습니다.",
          "- P1 기준 = P1과 같은 기준으로 본 결함, 추가 기준 = 안내 문구 등 P3에서 더 본 결함, 규칙 밖 = 규칙 카드로는 판정하지 않는 결함입니다.",
          "- 모든 숫자는 실행 기록에서 프로그램이 만든 것입니다(손으로 옮기지 않음). 용어는 `docs/용어풀이.md`.", "",
-         "- 같은 판을 여러 번 돌린 방식(v1 본 평가는 'AI 미호출', v2 본 평가는 'AI 호출'이 사본마다 3번)은 **3번 중 2번 이상 찾은 결함만 '찾음'**으로 셉니다(다수결). "
-         "분모는 계획한 횟수라 무효·실패 실행이 있어도 2번 이상이어야 합니다. 칸의 '2/3'은 3번 중 찾은 횟수입니다.",
+         "- 같은 판을 여러 번 돌린 방식(v1 본 평가는 'AI 미호출'이 3번, v2 본 평가는 'AI 호출'이 사본마다 2번)은 **계획한 횟수의 절반 이상 찾은 결함을 '찾음'**으로 셉니다(3번 중 2번, 2번 중 1번; D-137). "
+         "분모는 계획한 횟수라 무효·실패 실행도 들어갑니다. 칸의 '1/2'는 2번 중 찾은 횟수이고, 씨앗별 찾은 수(한 번 돌렸을 때 찾는 양)는 따로 적습니다.",
          "- 두 방식 모두 **본 평가 전에 AI가 만든 공통 시험 축**(무엇을 어떤 조건에서 눌러 볼지 목록)을 똑같이 씁니다. '탐색 중 AI 미호출'은 'AI가 전혀 없는 방식'이 아닙니다.",
          "- 찾은 비율 옆 대괄호는 **참고용** 정확 이항 구간(95%)입니다. 결함끼리 서로 상관없다는 가정이 필요하고 상관은 반영하지 않았습니다. 주 결과는 '찾은 수 / 시험한 수'와 사본별 표입니다.", "",
          ] + tested_section(res) + by_board_section(res, den) + not_done_section(res) + [
@@ -315,7 +316,9 @@ def render(res: dict) -> str:
         once = sorted(k for k, d in a["defects"].items() if d.get("hits", "").startswith("1/") and not d.get("found_by"))
         L.append(f"- {an(arm)}: 씨앗별 찾은 결함 수(판을 모두 더함) " + ", ".join(f"씨앗 {sd} {n}개" for sd, n in sorted(seeds.items())) +
                  (f" → 최소 {min(seeds.values())}, 최대 {max(seeds.values())}" if seeds else "") +
-                 f". 1번만 찾아 '찾음'에 안 넣은 결함 {len(once)}개" + (": " + ", ".join(f"{v}/{d}" for v, d in once) if once else ""))
+                 f". 1번만 찾아 '찾음'에 안 넣은 결함 {len(once)}개" + (": " + ", ".join(f"{v}/{d}" for v, d in once) if once else "") +
+                 # D-137: 2번 중 1번이면 '찾음'이라 넓게 셈 → 매번 찾은 결함 수를 같이 적어 한 번 돌렸을 때의 양을 가늠하게 함
+                 f". 돌린 횟수마다 모두 찾은 결함 {sum(1 for d in a['defects'].values() if d.get('found_by') and len(set(str(d.get('hits', '')).split('/'))) == 1)}개")
     L += ["", "## 2. 결함 묶음별(찾음/돌려 본 수)", "", "| 묶음 | 결함 수 | " + " | ".join(an(x) for x in arms) + " |",
           "|---|---|" + "---|" * len(arms)]
     for g in sorted({allk[k].get("group") for k in den}):
