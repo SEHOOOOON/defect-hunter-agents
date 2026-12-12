@@ -1,0 +1,75 @@
+{
+ "made": "2026-12-12T11:35:37+00:00",
+ "kind": "cloud-rehearsal",
+ "ai_cap_usd": null,
+ "jobs": [
+  {
+   "job": "K-clean-1",
+   "group": "clean",
+   "arm": "code_only",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-clean-1",
+   "status": "끝남",
+   "target": "clean",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 0,
+    "exec_errors": 246,
+    "cost_usd": 0,
+    "ai_waits": 0
+   }
+  },
+  {
+   "job": "K-clean-2",
+   "group": "clean",
+   "arm": "code_only",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": "K-clean-2",
+   "status": "끝남",
+   "target": "clean",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 1,
+    "exec_errors": 222,
+    "cost_usd": 0,
+    "ai_waits": 0
+   }
+  },
+  {
+   "job": "A-clean-1",
+   "group": "clean",
+   "arm": "ai_team",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-clean-1",
+   "status": "끝남",
+   "target": "clean",
+   "summary": {
+    "actions": 7117,
+    "confirmed": 0,
+    "exec_errors": 122,
+    "cost_usd": 14.868,
+    "ai_waits": 0
+   }
+  },
+  {
+   "job": "A-MP-01-1",
+   "group": "MP-01",
+   "arm": "ai_team",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-MP-01-1",
+   "status": "끝남",
+   "target": "evaluation/practice_merged_v2/MP-01/virtual-controller.html",
+   "summary": {
+    "actions": 7124,
+    "confirmed": 29,
+    "exec_errors": 114,
+    "cost_usd": 13.713,
+    "ai_waits": 1
+   }
+  }
+ ]
+}
