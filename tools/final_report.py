@@ -61,6 +61,8 @@ LIMITS_V2 = [
     "탐색·재현·채점이 같은 규칙 카드를 씁니다. 규칙 해석이 틀리면 함께 틀립니다. 결함 없는 판 잘못된 신고 0건은 판정을 그 판에 맞춰 고쳐 온 결과이기도 합니다.",
     "판정하지 않는 v2 규칙 카드가 8개 있고(이유는 hunter/oracle_v2.py), 화면 갱신은 요구사항 0.2초 대신 1초로 판정했습니다(사용자 결정 D-120).",
     "기준 밖 의심(규칙 밖 탐색관·기준 밖 검토)은 신고 정확도에 넣지 않고 따로 적습니다(결함 후보와 섞지 않는다는 작업 규칙).",
+    "결함 없는 판에서 두 번 다 재현된 규칙 밖 의심은 사람이 '잘못된 신고'로 판정한 것만 합격 기준 ②에 셉니다(사용자 결정 D-138). 그래서 ②의 값은 판정한 사람의 기준에 기대고, "
+    "규칙 밖 의심은 'AI 호출'만 내므로 이 판정에서는 방식 눈가림이 되지 않습니다. 규칙 카드 신고는 진짜 버그여도 결함 없는 판에서는 그대로 잘못된 신고로 셉니다.",
     "이슈 초안에 원인·수정 제안을 쓰는 원인 분석관(AI)은 두 방식 모두 껐습니다(D-75·D-101). 이 숫자는 '찾기'만 재고 원인 제안의 질은 재지 않습니다.",
     "두 방식의 실제 누른 수는 조금 다릅니다: 'AI 호출'은 끝에 상식 규칙 확인을 예산 밖에서 더 누르고(D-43), 남은 예산이 50동작 미만이면 탐색 설계관을 다시 부르지 않습니다(D-77). "
     "예정 동작의 95%를 못 누른 실행은 '예산 중단'으로 결과에서 뺐습니다(합격 기준 4절).",
@@ -164,10 +166,20 @@ def criteria(plan: Path, more: list[Path]) -> dict:
                         "영역 못 정함": no_area}
     # ② 고친 판 잘못된 신고 0건 + 신고 정확도(사람 판정 뒤) 80%
     human = yaml.safe_load(report.HUMAN.read_text(encoding="utf-8")) if report.HUMAN.exists() else None
-    fa = sum(c["false_alarms"] for a in arms.values() for c in a.get("clean_fa", []))
+    # 2026-12-12 사용자 결정(D-140, U-42 '둘 다 진짜면 ②에서 뺌'): 결함 없는 판의 규칙 카드 신고도 규칙 밖 의심과 같게 —
+    # 사람이 '잘못된 신고'로 본 것만 ②에 셈, '진짜 결함'이면 빼고 추가 발견으로(결함 없는 판이 완전히 깨끗하지 않았다고 따로 적음),
+    # 판정 전이면 판정 대기. 예전엔 진짜 버그여도 신고는 늘 잘못된 신고(분석 계획 5절 16)라 'AI 호출'(의심을 냄)에만 유리했음
+    verdict_of = lambda run, i: (((human or {}).get(run) or {}).get(i) or {}).get("판정")  # noqa: E731
+    fa_v = [verdict_of(c["run"], i) for a in arms.values() for c in a.get("clean_fa", []) for i in c.get("ids", [])]
+    fa = sum(1 for v in fa_v if v == "잘못된 신고")
+    fa_wait = sum(1 for v in fa_v if v not in ("잘못된 신고", "진짜 결함")) + \
+        sum(max(0, c["false_alarms"] - len(c.get("ids", []))) for a in arms.values() for c in a.get("clean_fa", []))   # 신고 ID 없는 옛 결과는 대기
+    fa_real = sum(1 for v in fa_v if v == "진짜 결함")
     # 2026-12-06 사용자 결정(D-124): 결함 없는 판에서 2번 중 2번 재현된 규칙 밖 의심도 ②의 잘못된 신고로 셈(D-119 엄격).
+    # 2026-12-12 사용자 결정(D-138, '사람이 가린 것만'): 그중 사람이 '잘못된 신고'로 판정한 것만 셈. '진짜 결함'은 추가 발견으로 따로,
+    # 판정 전인 것은 '판정 대기'(② 판정 보류). 같은 실행에서 같은 단계를 짚은 의심(두 AI 역할이 같은 것을 냄)은 한 번만 셈.
     # 정확도(심은 판의 신고)에는 여전히 안 넣고 아래 참고 줄로 따로 셈
-    o_clean = sum(c.get("outside_repro2", 0) for a in arms.values() for c in a.get("clean_fa", []))
+    o_clean, o_wait, o_real = clean_suspects(arms, human)
     # 결함 없는 판 실행이 방식마다 하나라도 끝났는지(2026-12-06 보완: 예전엔 결함 없는 판 실행이 모두 실패해도 '0건'으로 통과했음)
     clean_runs = {x: len(a.get("clean_fa", [])) for x, a in (("AI 미호출", code), ("AI 호출", ai)) if a}
     # 채점 불가(재현 스크립트 실행 오류로 짝을 못 정함)는 정확도 분모에서 빼고 따로 셈(2026-12-05 C2의 뜻, 2026-12-06 보완)
@@ -177,7 +189,8 @@ def criteria(plan: Path, more: list[Path]) -> dict:
     is_ok = lambda r: r["status"] in ("찾음", "중복") or bool(human and ((human.get(r["run"]) or {}).get(r.get("issue")) or {}).get("판정") == "진짜 결함")  # noqa: E731
     ok = sum(1 for r in rows if is_ok(r))
     ai_rows = [r for r in (ai or {}).get("rows", []) if r in rows]
-    out["헛경보"] = {"고친 판 잘못된 신고": fa + o_clean, "그중 규칙 밖 의심": o_clean, "정확도": round(ok / len(rows), 3) if rows else None,
+    out["헛경보"] = {"고친 판 잘못된 신고": fa + o_clean, "그중 규칙 밖 의심": o_clean, "규칙 밖 의심 판정 대기": o_wait,
+                   "결함 없는 판 진짜 문제": o_real, "신고 판정 대기": fa_wait, "결함 없는 판 진짜 신고": fa_real, "정확도": round(ok / len(rows), 3) if rows else None,
                    "AI 호출만 정확도": round(sum(1 for r in ai_rows if is_ok(r)) / len(ai_rows), 3) if ai_rows else None,
                    "채점 불가": len(base_rows) - len(rows), "결함 없는 판 실행": clean_runs,
                    "사람 판정": "사람 판정 반영" if human else "사람 판정 전 값", "선": "0건·0.80"}
@@ -188,17 +201,21 @@ def criteria(plan: Path, more: list[Path]) -> dict:
     o_real = sum(1 for r in orows if r["status"] not in ("찾음", "중복") and human and
                  ((human.get(r["run"]) or {}).get(r.get("issue")) or {}).get("판정") == "진짜 결함")
     out["기준 밖 정확도"] = {"정확도": round((o_ok + o_real) / len(orows), 3) if orows else None, "맞음": o_ok + o_real, "전체": len(orows),
-                         "결함 없는 판 의심": o_clean, "사람 판정": "사람 판정 반영" if human else "사람 판정 전 값"}
+                         "결함 없는 판 의심": sum(c.get("outside_repro2", 0) for a in arms.values() for c in a.get("clean_fa", [])), "사람 판정": "사람 판정 반영" if human else "사람 판정 전 값"}
     # ⑤ 심지 않았는데 찾은 진짜 결함(2026-12-06 사용자 '우리가 심지 않은 것도 찾는 게 목표', D-131). 심은 결함은 실력을 재는 자이고,
     # 이것이 실제로 얻는 것. 사람이 이슈 확인표에서 '진짜 결함'으로 본 것 중 심은 결함과 맞지 않은 신고·규칙 밖 의심·결함 없는 판 신고.
     # 같은 버그가 여러 실행에서 나와도 한 번만 셈: 이슈 확인표의 질문 번호(같은 규칙·같은 제목끼리 묶은 것)로 셈
     out["심지 않은 진짜 결함"] = unplanted(plan, more, arms, human)
     # ③ 이슈 확인표 한 건에 걸린 시간(평균, 분)
     t = yaml.safe_load(TIME_FILE.read_text(encoding="utf-8")) if TIME_FILE.exists() else None
+    # 2026-12-12 사용자 결정(D-140, U-41 '둘 다 적고 합격은 질문 기준'): 사람이 실제로 판정한 단위는 질문(같은 것끼리 묶음)이라
+    # 합격은 질문 하나당 시간으로 봄. 예전처럼 항목(질문을 풀어 낸 신고·의심 하나하나) 수로 나눈 값도 v1과 견주려고 같이 적음
     n_q = sum(len(v) for v in (human or {}).values())
+    qs = {v.get("질문") for d in (human or {}).values() for v in (d or {}).values() if isinstance(v, dict) and v.get("질문") is not None}
+    n_ask = len(qs) or n_q   # 질문 번호가 없는 옛 판정이면 항목 수
     if t and t.get("시작") and t.get("끝") and n_q:
         mins = (_dt.datetime.strptime(str(t["끝"]), "%H:%M") - _dt.datetime.strptime(str(t["시작"]), "%H:%M")).seconds / 60
-        out["사람 부담"] = {"한 건 평균(분)": round(mins / n_q, 2), "이슈 수": n_q, "선": 3.0}
+        out["사람 부담"] = {"한 건 평균(분)": round(mins / n_ask, 2), "질문 수": n_ask, "항목당(분)": round(mins / n_q, 2), "이슈 수": n_q, "선": 3.0}
     # ④ AI 가치(v2, D-100): 주 비교 = 씨앗 1끼리 짝 비교(두 방식 모두 씨앗 1로 돌린 사본). 같은 씨앗 = 같은 공통 앞부분
     if ai and code:
         pair = sorted({v for v, s in ai["seed_ran"] if s == 1 and (v, 1) in code["seed_ran"]})
@@ -211,6 +228,35 @@ def criteria(plan: Path, more: list[Path]) -> dict:
         ks = [k for k in den if k[0] in same]
         out["AI 가치"] = {"AI 호출": sum(found(ai, k) for k in ks), "AI 미호출": sum(found(code, k) for k in ks), "사본": sorted(same), "선": 1.2}
     return out
+
+
+def clean_suspects(arms: dict, human: dict | None) -> tuple[int, int, int]:
+    """결함 없는 판에서 2번 다 재현된 규칙 밖 의심 → (사람이 '잘못된 신고'로 본 것, 판정 대기, '진짜 결함'으로 본 것) (D-138).
+    잘못된 신고는 실행마다 증거 단계가 겹치는 것끼리 묶어 한 번만 셈. 옛 결과(의심 ID 없음)는 재현 수를 모두 '판정 대기'로 둠."""
+    false_n = wait = real = 0
+    for a in arms.values():
+        for c in a.get("clean_fa", []):
+            sus = c.get("outside2")
+            if sus is None:
+                wait += c.get("outside_repro2", 0)
+                continue
+            verdict = lambda i: (((human or {}).get(c["run"]) or {}).get(i) or {}).get("판정")  # noqa: E731
+            bad = []
+            for s in sus:
+                v = verdict(s["id"])
+                if v == "잘못된 신고":
+                    bad.append(set(s.get("ev") or []) or {s["id"]})
+                elif v == "진짜 결함":
+                    real += 1
+                else:
+                    wait += 1
+            groups: list[set] = []
+            for ev in bad:   # 증거 단계가 겹치는 의심끼리 한 묶음
+                hit = [g for g in groups if g & ev]
+                merged = set(ev).union(*hit) if hit else set(ev)
+                groups = [g for g in groups if g not in hit] + [merged]
+            false_n += len(groups)
+    return false_n, wait, real
 
 
 def unplanted(plan: Path, more: list[Path], arms: dict, human: dict | None) -> dict:
@@ -226,7 +272,8 @@ def unplanted(plan: Path, more: list[Path], arms: dict, human: dict | None) -> d
     pending = human is None or any(
         (r.get("defect") is None and not r["status"].startswith("알려진") and not judged(r["run"], r["issue"]))
         for x, a in arms.items() if x != "baseline_tc" for r in a.get("rows", [])) or any(
-        not judged(c["run"], i) for a in arms.values() for c in a.get("clean_fa", []) for i in c.get("ids", []))
+        not judged(c["run"], i) for a in arms.values() for c in a.get("clean_fa", [])
+        for i in c.get("ids", []) + [s["id"] for s in c.get("outside2", [])])
     real, no_q = {"ai_team": set(), "code_only": set()}, 0
     for run, d in (human or {}).items():
         for i, v in (d or {}).items():
@@ -277,7 +324,12 @@ def criteria_lines(c: dict) -> list[str]:
     h = c["헛경보"]
     acc_ok = h["정확도"] is not None and h["정확도"] >= 0.80
     acc_txt = "-" if h["정확도"] is None else f"{100 * h['정확도']:.0f}%"
-    o_note = f"(그중 규칙 밖 의심 {h['그중 규칙 밖 의심']}건)" if h.get("그중 규칙 밖 의심") else ""
+    o_note = (f"(그중 규칙 밖 의심 {h['그중 규칙 밖 의심']}건)" if h.get("그중 규칙 밖 의심") else "") + \
+        (f"(규칙 밖 의심 {h['규칙 밖 의심 판정 대기']}건 사람 판정 대기)" if h.get("규칙 밖 의심 판정 대기") else "") + \
+        (f"(사람이 진짜 문제로 본 규칙 밖 의심 {h['결함 없는 판 진짜 문제']}건은 추가 발견으로 따로)" if h.get("결함 없는 판 진짜 문제") else "") + \
+        (f"(신고 {h['신고 판정 대기']}건 사람 판정 대기)" if h.get("신고 판정 대기") else "") + \
+        (f"(사람이 진짜 버그로 본 신고 {h['결함 없는 판 진짜 신고']}건은 빼고 추가 발견으로 — 결함 없는 판이 완전히 깨끗하지 않았음)"
+         if h.get("결함 없는 판 진짜 신고") else "")
     cr = h.get("결함 없는 판 실행") or {}
     missing = [x for x, n in cr.items() if not n]
     fa_ok = h["고친 판 잘못된 신고"] == 0 and not missing
@@ -285,7 +337,7 @@ def criteria_lines(c: dict) -> list[str]:
     if missing:
         L.append(f"| ② 고친 판 잘못된 신고 · 신고 정확도 | 0건 · 80% 이상 | 아직 — 결함 없는 판 실행이 끝나지 않음({', '.join(missing)}) · "
                  f"{acc_txt}{extra} | - |")
-    elif h["사람 판정"] != "사람 판정 반영":
+    elif h["사람 판정"] != "사람 판정 반영" or h.get("규칙 밖 의심 판정 대기") or h.get("신고 판정 대기"):
         L.append(f"| ② 고친 판 잘못된 신고 · 신고 정확도 | 0건 · 80% 이상 | {h['고친 판 잘못된 신고']}건{o_note} · {acc_txt}{extra}"
                  f"(사람 판정 전 값) | {'판정 전' if h['고친 판 잘못된 신고'] == 0 else mark(False)} |")
     else:
@@ -295,12 +347,16 @@ def criteria_lines(c: dict) -> list[str]:
     if o:   # 합격 판정에 안 씀(참고 줄, 2026-12-05)
         L.append(f"| (참고) 기준 밖 의심 정확도 — 합격 판정에 안 씀 | - | " +
                  (f"{o['맞음']}/{o['전체']}({100 * o['정확도']:.0f}%, {o['사람 판정']})" if o["정확도"] is not None else "의심 없음") +
-                 f" · 결함 없는 판 의심 {o['결함 없는 판 의심']}건(②에 셈) | - |")
+                 f" · 결함 없는 판 의심 {o['결함 없는 판 의심']}건(그중 사람이 잘못된 신고로 본 것만 ②에 셈, D-138) | - |")
     p = c.get("사람 부담")
-    L.append(f"| ③ 이슈 하나 확인 시간(평균) | 3분 이내 | {p['한 건 평균(분)']}분({p['이슈 수']}건) | {mark(p['한 건 평균(분)'] <= p['선'])} |" if p
+    L.append(f"| ③ 이슈 하나 확인 시간(평균, 질문 기준 D-140) | 3분 이내 | 질문당 {p['한 건 평균(분)']}분(질문 {p.get('질문 수', p['이슈 수'])}개)"
+             f" · 참고: 항목당 {p.get('항목당(분)', p['한 건 평균(분)'])}분({p['이슈 수']}건) | {mark(p['한 건 평균(분)'] <= p['선'])} |" if p
              else "| ③ 이슈 하나 확인 시간(평균) | 3분 이내 | 아직(이슈 확인표 시간 기록 전) | - |")
+    # 2026-12-12 검수: 결함 없는 판 규칙 밖 의심이 사람 판정 전이면 ②는 '판정 전'이므로 실무 합격도 내지 않음
+    # (D-138 고침 뒤 ② 칸은 '판정 전'인데 이 줄만 '✅ 합격'으로 나왔음)
     whole = all([f and f["비율"] is not None and f["비율"] >= 0.70, (not f2) or (f2["비율"] is not None and f2["비율"] >= 0.70),
-                 fa_ok and acc_ok and h["사람 판정"] == "사람 판정 반영", p and p["한 건 평균(분)"] <= 3.0])
+                 fa_ok and acc_ok and h["사람 판정"] == "사람 판정 반영" and not h.get("규칙 밖 의심 판정 대기") and not h.get("신고 판정 대기"),
+                 p and p["한 건 평균(분)"] <= 3.0])
     ap = c.get("AI 가치 짝")
     if ap:
         okp = (ap["AI 호출"] >= ap["AI 미호출"] * ap["선"]) if ap["AI 미호출"] > 0 else ap["AI 호출"] > 0
@@ -336,7 +392,9 @@ def render(b: dict, plan_name: str) -> str:
     for arm, x in b["arms"].items():
         bl = x.get("by_layer") or {}
         L.append(f"| {an.get(arm, arm)} | " + " | ".join(f"{bl.get(ly, [0, 0])[0]}/{bl.get(ly, [0, 0])[1]}" for ly in ("1층", "2층", "기준 밖")) + " |")
-    L += ["", "- '탐색 중 AI 미호출'은 사본마다 3번 돌려 **2번 이상 찾은 결함만** 셉니다(다수결). v2 본 평가의 '탐색 중 AI 호출'은 사본마다 2번 돌려 **1번 이상 찾은 결함**을 셉니다(D-137).",
+    L += ["", ("- v2 본 평가: '탐색 중 AI 호출'은 사본마다 2번 돌려 **1번 이상 찾은 결함**을 세고(D-137), '탐색 중 AI 미호출'은 사본마다 1번입니다. "
+               "그래서 위 표의 두 방식은 기회 수가 다릅니다 — 같은 조건 비교는 씨앗 1끼리 짝 비교(합격 기준 ④)와 씨앗별 찾은 수로 봅니다." if b.get("v2") else
+               "- '탐색 중 AI 미호출'은 사본마다 3번 돌려 **2번 이상 찾은 결함만** 셉니다(다수결)."),
           "- 95% 구간은 참고용입니다(결함끼리 서로 상관없다는 가정, 상관은 반영 안 함). 주 결과는 위 사본별 표입니다.", "",
           "## 2. 사람이 찾기 어려운 결함(어려운 시험 문제)", "",
           "- 어려운 결함 = 지금 방식(조건 2개 조합)으로는 고친 판과 차이가 안 보이도록 출제 때 걸러 받은 결함(D-51).", ""]

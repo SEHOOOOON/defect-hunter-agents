@@ -115,6 +115,18 @@ def issue_source(run_id: str, issue_id: str) -> str:
     return "AI 방향" if ":" in cid else "모름"   # 그 밖의 관계 가설 번호는 탐색 설계관이 낸 것
 
 
+def spec_defects(folder: Path) -> tuple[str, list[dict]]:
+    """(사본 이름, 결함 목록) — 채점 결과(match.py)의 결함 칸과 같은 모양, 아무도 못 찾음. 끝난 실행이 없는 사본을 분모에 남길 때 씀."""
+    spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
+    pf = folder / "proof.json"
+    proofs = json.loads(pf.read_text(encoding="utf-8")).get("proofs", []) if pf.exists() else []
+    observable = {p["defect_id"] for p in proofs if p.get("observable")}
+    return spec["variant_id"], [{"defect_id": d["defect_id"], "group": d.get("group"), "layer": d.get("layer"), "type": d.get("type"),
+                                 "observable": d["defect_id"] in observable, "found_by": None, "pointed_by_question": None,
+                                 "near_miss": None, "hard": d.get("hard"), "area": d.get("area"), "first_action": None}
+                                for d in spec.get("defects", [])]
+
+
 def load_match(run_id: str, folder: Path) -> dict:
     spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
     f = ROOT / "runs" / run_id / f"match_{spec['variant_id']}.json"
@@ -189,6 +201,16 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
             arms[job["arm"]]["planned"][vname] += 1
             not_done.append({"job": job["job"], "arm": job["arm"], "target": job["target"], "seed": job.get("seed"),
                              "status": job["status"], "why": (job.get("fail_reason") or str(job.get("error") or ""))[:120]})
+            # 2026-12-12 검수: 끝난 실행이 하나도 없는 사본의 결함도 분모에 남김(D-136 '끝내 실패한 실행도 분모에, 못 찾음처럼').
+            # 예전엔 결함 목록을 끝난 실행의 채점 결과에서만 모아, 그 사본의 실행이 모두 실패하면 결함이 분모에서 통째로 빠졌음
+            folder = variant_folder(job["target"]) if job["target"] not in ("clean", "original") else None
+            if folder is not None:
+                v, ds = spec_defects(folder)
+                for d in ds:
+                    defects_all.setdefault((v, d["defect_id"]), d)
+                if with_tc and v not in tc_done:   # 고정 TC 기준선은 탐색 실행과 상관없이 판마다 한 번
+                    f = folder / "baseline_tc.json"
+                    tc_done[v] = json.loads(f.read_text(encoding="utf-8")) if f.exists() else baseline_tc.evaluate(folder)
             continue
         a = arms[job["arm"]]
         led = json.loads((ROOT / "runs" / job["run_id"] / "ledger.json").read_text(encoding="utf-8"))
@@ -205,6 +227,9 @@ def build(plan_path: Path, with_tc: bool, extra_plans: list[Path] | None = None)
             fa = [f for f in led.get("found", []) if not f.get("known_issue")]
             a["clean_fa"].append({"run": job["run_id"], "false_alarms": len(fa), "outside": len(outside),
                                   "outside_repro2": sum(1 for s in outside if (s.get("repro") or {}).get("reproduced") == 2),
+                                  # 2026-12-12 사용자 결정(D-138): ②에는 사람이 '잘못된 신고'로 가린 의심만 셈 → 의심 ID와 증거 단계를 넘김
+                                  "outside2": [{"id": s["id"], "ev": list(s.get("evidence_ids") or [])} for s in outside
+                                               if (s.get("repro") or {}).get("reproduced") == 2],
                                   "ids": [f["id"] for f in fa]})
             continue
         if folder is None:
@@ -364,7 +389,8 @@ def render(res: dict) -> str:
     if cfa:
         L += ["", "## 5. 고친 판에서 나온 잘못된 신고(0이어야 좋음)", "", "| 실행 | 신고(알려진 결함 제외) | 규칙 밖 의심(2번 중 2번 재현 / 전체) |", "|---|---|---|"]
         L += [f"| {r['run']} | {r['false_alarms']} | {r.get('outside_repro2', 0)} / {r['outside']} |" for r in cfa]
-        L += ["", "- 합격 기준 ②의 잘못된 신고 = 신고 + 2번 중 2번 재현된 규칙 밖 의심(2026-12-06 사용자 결정, D-124)."]
+        L += ["", "- 합격 기준 ②의 잘못된 신고 = 신고 + 2번 중 2번 재현된 규칙 밖 의심 중 사람이 '잘못된 신고'로 판정한 것(같은 단계를 짚은 의심은 한 번; "
+                  "2026-12-06 D-124 → 2026-12-12 사용자 결정 D-138). 사람이 '진짜 결함'으로 본 의심은 추가 발견으로 따로 셉니다."]
     L += ["", "## 6. 심은 결함과 안 맞은 신고(사람이 판단: 새로 찾은 진짜 결함인지, 잘못된 신고인지)", ""]
     um = [(x, r) for x, a in arms.items() for r in a["rows"] if r.get("defect") is None and not r["status"].startswith("알려진")]
     L += [f"- {an(x)} {r['run']} {r['issue']} ({r.get('rule_id')}): {r['status']}" for x, r in um] or ["- 없음"]
@@ -588,7 +614,8 @@ def extra_sections(res: dict, den: list) -> list[str]:
         runs = {r["run"] for r in a["rows"]} | {c["run"] for c in a["clean_fa"]}
         pending = (any(r.get("defect") is None and r.get("kind") != "outside" and not r["status"].startswith("알려진") and not judged(r)
                        for r in a["rows"]) or
-                   any(not (human.get(c["run"]) or {}).get(i) for c in a["clean_fa"] for i in c.get("ids", [])))
+                   any(not (human.get(c["run"]) or {}).get(i) for c in a["clean_fa"]
+                       for i in c.get("ids", []) + [s["id"] for s in c.get("outside2", [])]))
         for g in groups:
             hit = sum(1 for r in a["rows"] if r.get("kind") != "outside" and r["status"] in ("찾음", "중복") and r.get("defect")
                       and allk.get((r["variant"], r["defect"]), {}).get("group") == g)

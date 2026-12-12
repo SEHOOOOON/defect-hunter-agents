@@ -32,6 +32,11 @@ jobs:
             grep -aE "실패 —|Error|error" failed.log | tail -20 || true
             exit 0
           fi
+          # 2026-12-12 사용자 결정(D-140): 다시 열리는 시각을 못 읽었으면(날짜가 붙은 주간 한도 등) 자동으로 다시 돌리지 않음(사람이 시작)
+          if grep -q "다시 열리는 시각을 못 읽음" failed.log; then
+            echo "구독 한도인데 다시 열리는 시각을 못 읽음(주간 한도일 수 있음) — 자동으로 다시 돌리지 않음. 한도가 풀린 뒤 사람이 실패한 일만 다시 돌리세요"
+            exit 0
+          fi
           # 초기화 시각은 '한도가 난 그 줄의 시각' 뒤 첫 시각으로 셈(2026-12-06 보완): 이 일은 본평가 전체가 끝난 뒤 시작해서,
           # 예전처럼 '지금' 기준으로 읽으면 이미 지난 초기화를 내일로 읽어 5시간 40분을 헛되이 기다렸음. 이미 지났으면 1분 뒤 바로 다시
           wait=$(python3 - <<'PY'
@@ -42,9 +47,10 @@ jobs:
           ts = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
           st = re.compile(r"멈춘 시각 (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
           now = time.time()
-          line = [l for l in open("failed.log", encoding="utf-8", errors="replace") if lim.search(l) and rs.search(l)]
-          if not line:
-              print(45 * 60); raise SystemExit
+          dt = re.compile(r"resets\s+(?:at\s+|on\s+)?(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}/\d{1,2}|\d{4}-\d{2})", re.I)
+          line = [l for l in open("failed.log", encoding="utf-8", errors="replace") if lim.search(l) and rs.search(l) and not dt.search(l)]
+          if not line:   # D-140: 시각을 못 읽음 → 다시 돌리지 않음(예전엔 45분 뒤 다시)
+              print(-1); raise SystemExit
           # 기준 시각: 원장의 '멈춘 시각'(한도가 난 때)을 먼저, 없으면 그 줄의 기록 시각(일이 끝난 때)
           l = line[-1]; m = rs.search(l); t0 = st.search(l) or ts.search(l)
           base = datetime.strptime(t0.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp() if t0 else now
@@ -66,10 +72,16 @@ jobs:
           # 한도 창은 5시간 → 기준 뒤 5시간 10분보다 먼 초기화는 기준 앞에 이미 지난 것(일이 끝난 시각이 기준이면 생김) → 바로 다시
           if target - cur > timedelta(hours=5, minutes=10):
               target -= timedelta(days=1)
+          if target - cur > timedelta(hours=5, minutes=10) or target < cur - timedelta(hours=5, minutes=10):
+              print(-1); raise SystemExit   # D-140: 5시간 창으로 설명이 안 되는 시각 → 다시 돌리지 않음
           w = int(target.timestamp() + 300 - now)
           print(min(max(w, 60), 20400))
           PY
           )
+          if [ "$wait" -lt 0 ]; then
+            echo "구독 한도인데 다시 열리는 시각을 못 읽음(주간 한도일 수 있음) — 자동으로 다시 돌리지 않음(사용자 결정 D-140)"
+            exit 0
+          fi
           echo "구독 한도 — $(( wait / 60 ))분 기다렸다가 실패한 일만 다시(초기화가 이미 지났으면 1분)"
           sleep "$wait"
           gh run rerun "$RUN" -R "$GITHUB_REPOSITORY" --failed

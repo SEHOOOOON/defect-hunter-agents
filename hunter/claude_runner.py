@@ -51,7 +51,15 @@ class ClaudeCallError(Exception):
 LIMIT_RE = re.compile(r"hit your [^.\n]{0,30}limit|usage limit|limit reached", re.I)
 RESET_RE = re.compile(r"resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:\(([^)]+)\))?", re.I)
 RESET_MARGIN_S = 300           # 초기화 뒤 5분 더
-UNKNOWN_WAIT_S = 1800          # 초기화 시각을 못 읽으면 30분 뒤 다시
+# 2026-12-12 사용자 결정(D-140, '못 읽으면 멈추고 알림'): 다시 열리는 시각이 없거나, 날짜가 붙었거나(주간 한도 등), 5시간 창보다 멀면
+# 30분씩 기다리며 다시 돌리기 횟수를 헛되이 쓰지 않고 이 실행의 AI를 멈춤. 클라우드 다시 돌리기도 이 표시가 있으면 다시 돌리지 않음(사람이 시작)
+UNREADABLE = -1
+UNREADABLE_MARK = "다시 열리는 시각을 못 읽음"
+DATE_RE = re.compile(r"resets\s+(?:at\s+|on\s+)?(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+                     r"|\d{1,2}/\d{1,2}|\d{4}-\d{2}|\d{1,2}\s*(?:월|일))", re.I)
+# 2026-12-12 사용자 결정(D-140, 'AI 일시 실패면 기다렸다 이어서 다시 부름'): 한도가 아닌 실패(JSON 아님·형식 오류·오류 응답·시간 초과)는
+# 실행을 끝내지 않고 이만큼 기다린 뒤 같은 호출을 다시 부름(탐색은 그 자리에서 이어 감). 다 실패해야 그 호출이 실패
+RETRY_WAITS_S = (60, 300, 300)
 MAX_WAITS_PER_CALL = 3         # 한 호출에서 기다리기는 3번까지(그래도 한도면 멈춤)
 STOPPED: str | None = None     # 한도로 AI를 멈춘 이유(한도 문구 그대로)
 STOPPED_AT: str | None = None  # 멈춘 시각(UTC, 2026-12-06 부작용 점검: 다시 돌리기가 일이 끝난 시각 대신 이 시각으로 초기화를 셈)
@@ -68,8 +76,8 @@ def limit_wait_s(text: str, now: float | None = None) -> int | None:
     if not text or not LIMIT_RE.search(text):
         return None
     m = RESET_RE.search(text)
-    if not m:
-        return UNKNOWN_WAIT_S
+    if not m or DATE_RE.search(text):
+        return UNREADABLE
     now = time.time() if now is None else now
     tzname = (m.group(4) or "").strip()
     tz = None
@@ -86,12 +94,12 @@ def limit_wait_s(text: str, now: float | None = None) -> int | None:
     if ap:
         h = h % 12 + (12 if ap == "pm" else 0)
     if h > 23 or mm > 59:
-        return UNKNOWN_WAIT_S
+        return UNREADABLE
     target = cur.replace(hour=h, minute=mm, second=0, microsecond=0)
     if target <= cur:
         target += timedelta(days=1)
     wait = int((target - cur).total_seconds()) + RESET_MARGIN_S
-    return wait if wait <= 5 * 3600 + 2 * RESET_MARGIN_S else UNKNOWN_WAIT_S   # 5시간 창보다 길면 잘못 읽은 것
+    return wait if wait <= 5 * 3600 + 2 * RESET_MARGIN_S else UNREADABLE   # 5시간 창보다 길면 잘못 읽었거나 주간 한도
 
 
 def _may_wait(wait_s: int) -> bool:
@@ -187,7 +195,7 @@ def _call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
           model: str = DEFAULT_MODEL, max_turns: int = 2, timeout_s: int = 600) -> tuple[dict | None, dict]:
     """에이전트를 한 번 부릅니다. (structured_output, 호출 기록)을 돌려줍니다.
 
-    structured_output이 없으면 1번만 다시 부르고, 그래도 없으면 None과 함께 오류 기록을 돌려줍니다.
+    한도가 아닌 실패면 RETRY_WAITS_S만큼 기다렸다가 같은 호출을 다시 부르고(D-140), 그래도 안 되면 None과 함께 오류 기록을 돌려줍니다.
     """
     prompt_text = Path(system_prompt_path).read_text(encoding="utf-8")
     records = []
@@ -196,8 +204,12 @@ def _call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
                         "input_tokens": 0, "output_tokens": 0, "cache_creation_tokens": 0, "cache_read_tokens": 0,
                         "total_cost_usd": None, "num_turns": None, "result": "구독 한도로 AI 멈춤(부르지 않음)", "stderr": ""})
         return None, {"calls": records}
-    attempt, waits = 0, 0
-    while attempt < 2:
+    attempt, waits, retry = 0, 0, False
+    while attempt < 1 + len(RETRY_WAITS_S):
+        if retry:   # 한도가 아닌 실패 뒤: 조금 기다렸다가 같은 호출을 다시(실행은 그 자리에서 이어 감, D-140)
+            print(f"  AI 호출 실패({role}, {attempt}번째) → {RETRY_WAITS_S[attempt - 1] // 60}분 기다렸다가 다시 부름", flush=True)
+            time.sleep(RETRY_WAITS_S[attempt - 1])
+            retry = False
         attempt += 1
         with tempfile.TemporaryDirectory(prefix="dh_call_") as work:
             args = build_args(prompt_text, schema, model, max_turns, EFFORT_BY_ROLE.get(role))
@@ -210,6 +222,7 @@ def _call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
                                 "seconds": timeout_s, "input_tokens": 0, "output_tokens": 0, "cache_creation_tokens": 0,
                                 "cache_read_tokens": 0, "total_cost_usd": None, "num_turns": None,
                                 "result": f"시간 초과({timeout_s}초)", "stderr": ""})
+                retry = True
                 continue
             seconds = round(time.time() - t0, 1)
         rec = {"role": role, "prompt_version": _sha12(prompt_text), "model": model, "effort": EFFORT_BY_ROLE.get(role) or "기본", "attempt": attempt,
@@ -227,7 +240,12 @@ def _call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
                 records.pop()   # 한도로 못 한 시도는 호출로 세지 않음(기다린 기록은 WAITS → 원장 counts.ai_waits)
                 attempt, waits = attempt - 1, waits + 1
                 continue
-            break
+            if hit == "stop":
+                break
+            # 2026-12-12 검수: 한도가 아닌 'JSON 아님'(CLI가 중간에 끊김 등)도 다시 부름. 예전엔 바로 끝내,
+            # 규칙 밖 탐색관 한 번의 일시 오류로 'AI 호출' 실행 전체가 실패해 처음부터 다시 돌았음(D-139·D-140)
+            retry = True
+            continue
         u = out.get("usage") or {}
         rec.update(input_tokens=u.get("input_tokens", 0), output_tokens=u.get("output_tokens", 0),
                    cache_creation_tokens=u.get("cache_creation_input_tokens", 0),
@@ -246,6 +264,7 @@ def _call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
                     continue
                 if hit == "stop":
                     break
+            retry = True
             continue
         rec["result"] = "성공"
         records.append(rec)
@@ -260,6 +279,11 @@ def _on_limit(role: str, text: str, waits: int) -> str | None:
     if wait_s is None:
         return None
     msg = next((ln.strip() for ln in text.splitlines() if LIMIT_RE.search(ln)), text.strip()[:200])[:200]
+    if wait_s == UNREADABLE:   # D-140: 기다리지 않고 멈춤 → 사람이 한도가 풀린 뒤 다시 시작
+        STOPPED = f"{msg} ({UNREADABLE_MARK} — 멈춤, 사람이 다시 시작)"
+        STOPPED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        print(f"  구독 한도({msg}) → {UNREADABLE_MARK}(주간 한도일 수 있음). 이 실행의 AI를 멈추고 자동으로 다시 돌리지 않음({role})", flush=True)
+        return "stop"
     if waits < MAX_WAITS_PER_CALL and _may_wait(wait_s):
         WAITS.append({"role": role, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seconds": wait_s, "message": msg})
         print(f"  구독 한도({msg}) → {wait_s // 60}분 기다렸다가 같은 호출을 다시 함({role})", flush=True)

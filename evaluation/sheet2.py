@@ -47,11 +47,39 @@ def _plain(t: str) -> str:
     return t.replace("**", "")
 
 
+def _explain_suspect(f: Path, max_steps: int) -> dict:
+    """규칙 밖 의심(규칙 밖 탐색관 F-·기준 밖 검토 X-)의 suspect.md에서 한 일·기대·실제·재현·AI 이유를 뽑음.
+    2026-12-12 검수: 예전엔 issue.md만 찾아 의심에는 절차가 하나도 안 나왔음(사람은 기대 한 문장만 보고 판정했음).
+    D-138로 결함 없는 판 의심의 사람 판정이 합격 기준 ②를 정하므로 근거를 함께 보임. 제목 줄·재현 스크립트 경로는
+    실행 번호(방식)가 드러나 넣지 않음(눈가림, D-72)."""
+    text = f.read_text(encoding="utf-8")
+    pick = lambda key: next((_plain(ln.split(":", 1)[1].strip()) for ln in text.split("\n")  # noqa: E731
+                             if ln.startswith(f"- **{key}**:")), "")
+    steps = []
+    if "## 절차" in text:
+        block = text.split("## 절차", 1)[1].split("\n## ", 1)[0]
+        steps = [re.sub(r"^\d+\.\s*", "", ln).strip() for ln in block.split("\n") if re.match(r"^\d+\.\s", ln.strip())]
+    shape = ""
+    if "## 의심한 변화 모양" in text:
+        shape = next((ln[2:].strip() for ln in text.split("## 의심한 변화 모양", 1)[1].split("\n") if ln.startswith("- ")), "")
+    if "## 관계 가설" in text:   # 관계 가설 비교(두 절차의 결과가 같아야/달라야): 절차 대신 가설과 다른 부분
+        rel = [ln[2:].strip() for ln in text.split("## 관계 가설", 1)[1].split("\n") if ln.startswith("- ")]
+        steps = steps or [f"(두 절차 비교) {rel[0]}" if rel else "(두 절차 비교)"]
+        shape = shape or (rel[1] if len(rel) > 1 else "")
+    more = len(steps) - max_steps
+    head = text.split("\n", 1)[0]   # '# <의심 번호> 기준 밖 의심: <기대>' — 번호 부분은 버리고 기대만
+    return {"한 일": steps[:max_steps] + ([f"… (그 밖 {more}단계)"] if more > 0 else []),
+            "기대": pick("요구사항대로라면") or (_plain(head.split(": ", 1)[1].strip()) if ": " in head else ""),
+            "실제": pick("증상") or (f"변화 모양 {_plain(shape)}" if shape else ""),
+            "재현": pick("재현"), "설명": pick("AI 이유") or pick("판정관 이유")}
+
+
 def explain(run_id: str, cid: str, max_steps: int = 12) -> dict:
-    """{한 일: [...], 기대, 실제, 재현} — 이슈 파일이 없으면(규칙 밖 의심 등) 빈 사전."""
+    """{한 일: [...], 기대, 실제, 재현} — 이슈 파일(issue.md)이 없으면 규칙 밖 의심 파일(suspect.md), 둘 다 없으면 빈 사전."""
     f = ROOT / "runs" / run_id / "candidates" / cid / "issue.md"
     if not f.exists():
-        return {}
+        s = f.with_name("suspect.md")
+        return _explain_suspect(s, max_steps) if s.exists() else {}
     text = f.read_text(encoding="utf-8")
     steps = []
     for part in ("**준비 단계**", "**사용자 단계**"):
@@ -93,9 +121,12 @@ def collect(plan_path: Path, more: list[Path] | None = None) -> dict:
                 if kind == "규칙 밖 의심" and (x.get("repro") or {}).get("reproduced", 0) < 2:
                     continue
                 key = x.get("question_key") or x.get("expectation", "")[:60]
-                ask[(kind, None, key)].append({"arm": report.ARM.get(job["arm"], job["arm"]), "run": job["run_id"],
+                # 2026-12-12 검수: 결함 없는 판 의심은 따로 묶음. 답 하나가 묶음 전체에 들어가므로, 섞이면 심은 판 의심에 맞는 답이
+                # 결함 없는 판 의심에도 들어가 합격 기준 ②(D-138: 사람이 '잘못된 신고'로 본 것만 셈)가 틀어질 수 있었음
+                k2 = "규칙 밖 의심(결함 없는 판)" if kind == "규칙 밖 의심" and job["target"] == "clean" else kind
+                ask[(k2, None, key)].append({"arm": report.ARM.get(job["arm"], job["arm"]), "run": job["run_id"],
                                                "variant": job["target"].split("/")[-2] if "/" in job["target"] else job["target"],
-                                               "issue": x["id"], "rule": None, "kind": kind,
+                                               "issue": x["id"], "rule": None, "kind": k2,
                                                # 규칙 밖 탐색관 의심(D-117)은 증상(잘못 나온 글·안 바뀐 요소)을 같이 보여 판단을 빠르게
                                                "title": x.get("expectation", "") + (f" — 화면에 나온 글: '{x['quote']}'" if x.get("quote") else
                                                                                     f" — 안 바뀐 화면 요소: {x['element']}" if x.get("element") else "")})
@@ -117,6 +148,16 @@ def ordered(c: dict) -> list[dict]:
     return sorted(c["ask"], key=lambda g: (-len(g["items"]), g["kind"], g["key"] or ""))
 
 
+# 2026-12-12 사용자 결정(D-140 ⓐ): 확인표 화면에 판 이름(결함 없는 판인지)을 보이지 않음. 묶음은 안에서 따로 두되(②가 안 섞이게)
+# 화면의 종류 이름은 같은 말로 보임 → 판정자가 '결함 없는 판이니 잘못된 신고' 식으로 기울지 않게
+SHOWN_KIND = {"고친 판 v2 신고": "신고", "규칙 밖 의심(결함 없는 판)": "규칙 밖 의심"}
+# 2026-12-12 사용자 결정(D-140 ⓑ): '진짜 결함'으로 볼 조건을 결과 전에 정함 — 요구사항 문장(REQ 번호)이나 사용자 답(Q 번호·결정 번호)을
+# '근거'에 댈 수 있어야 진짜 결함. 댈 수 없거나 애매하면 잘못된 신고. 근거 없는 '진짜 결함'은 풀 때 잘못된 신고로 바꿈(아래 unblind)
+TRUE_RULE = ("**'진짜 결함'으로 볼 조건(결과 전에 정함, D-140)**: 요구사항 문장(REQ 번호)이나 사용자 답(Q 번호·결정 번호)을 `근거`에 댈 수 있어야 "
+             "진짜 결함입니다. 댈 수 없거나 애매하면 '잘못된 신고'로 적습니다. 근거 없이 '진짜 결함'으로 적으면 풀 때 잘못된 신고로 셉니다.")
+HAS_BASIS = re.compile(r"REQ-|Q\d|D-\d|U-\d", re.I)
+
+
 def render(c: dict, plan_name: str) -> str:
     """눈가림(2026-11-29 QA 검증, D-72): 신고를 낸 방식(AI 호출/미호출)·실행 번호·이슈 번호를 보이지 않고 질문 번호로만 판정.
     방식을 알면 판정이 한쪽으로 기울 수 있어서. 누가 냈는지는 판정을 다 적은 뒤 대응표로 풂(셈 규칙은 그대로)."""
@@ -127,15 +168,17 @@ def render(c: dict, plan_name: str) -> str:
          "- **눈가림**: 어느 방식(탐색 중 AI 호출/미호출)이 낸 신고인지 가렸습니다. 판정을 다 적은 뒤에 대응표로 풉니다(대응표 파일은 그 전에 열지 마세요).",
          f"- 1부 사람에게 물을 것: 서로 다른 질문 **{len(groups)}개**(묶기 전 {n_items}건)",
          f"- 2부 자동으로 정한 것 점검: '찾음'으로 맞춘 신고 {c['matched_total']}건 중 무작위 {len(c['sample'])}개(씨앗 {SAMPLE_SEED})",
-         "- 답 적는 곳: 1부 → `evaluation/results/사람_판정_눈가림.yaml`(`질문번호: {판정: 진짜 결함|잘못된 신고, 묶음: 표시 등}`), "
+         "- **판 이름도 가렸습니다**: 결함을 심은 판인지 결함 없는 판인지 보이지 않습니다(D-140).",
+         f"- {TRUE_RULE}",
+         "- 답 적는 곳: 1부 → `evaluation/results/사람_판정_눈가림.yaml`(`질문번호: {판정: 진짜 결함|잘못된 신고, 근거: REQ-…, 묶음: 표시 등}`), "
          "2부 → `evaluation/results/표본_점검_눈가림.yaml`(`표본번호: 맞음|틀림`). 다 적으면 `python -m evaluation.sheet2 풀기 <계획 파일>`.", "",
          "## 1부. 사람에게 물을 것(같은 질문끼리 묶음)", ""]
     if not groups:
         L.append("- 없음")
     for n, g in enumerate(groups, 1):
         first = g["items"][0]
-        boards = ", ".join(sorted({i["variant"] for i in g["items"]}))
-        L.append(f"{n}. **[{g['kind']}{' · ' + g['rule'] if g['rule'] else ''}] {_plain(first['title'] or g['key'] or '')}** — {len(g['items'])}건 (판: {boards})")
+        kind = SHOWN_KIND.get(g["kind"], g["kind"])   # 판 이름은 보이지 않음(D-140 ⓐ)
+        L.append(f"{n}. **[{kind}{' · ' + g['rule'] if g['rule'] else ''}] {_plain(first['title'] or g['key'] or '')}** — {len(g['items'])}건")
         ex = explain(first["run"], first["issue"])
         if ex:
             L.append(f"   - 한 일: {' → '.join(ex['한 일']) or '(없음)'}")
@@ -157,11 +200,15 @@ def unblind(plan: Path) -> int:
     res_dir = ROOT / "evaluation" / "results"
     ans = yaml.safe_load((res_dir / "사람_판정_눈가림.yaml").read_text(encoding="utf-8")) if (res_dir / "사람_판정_눈가림.yaml").exists() else {}
     smp = yaml.safe_load((res_dir / "표본_점검_눈가림.yaml").read_text(encoding="utf-8")) if (res_dir / "표본_점검_눈가림.yaml").exists() else {}
-    human, n = {}, 0
+    human, n, no_basis = {}, 0, []
     for q, g in enumerate(key["ask"], 1):
         a = (ans or {}).get(q) or (ans or {}).get(str(q))
         if not a:
             continue
+        # D-140 ⓑ: 근거(REQ·Q·결정 번호) 없는 '진짜 결함'은 잘못된 신고로 셈(결과 전에 정한 조건)
+        if isinstance(a, dict) and a.get("판정") == "진짜 결함" and not HAS_BASIS.search(str(a.get("근거") or "")):
+            a = {**a, "판정": "잘못된 신고", "바꾼 이유": "진짜 결함인데 근거(요구사항·사용자 답 번호)가 없음(D-140)"}
+            no_basis.append(q)
         for i in g["items"]:
             # 질문 번호를 같이 남김: 같은 버그가 여러 실행에서 나와도 결과 보고서가 한 번만 셈(2026-12-06, D-131)
             human.setdefault(i["run"], {})[i["issue"]] = {**a, "질문": q} if isinstance(a, dict) else a
@@ -171,6 +218,8 @@ def unblind(plan: Path) -> int:
     (res_dir / "사람_판정.yaml").write_text(yaml.safe_dump(human, allow_unicode=True, sort_keys=True), encoding="utf-8")
     (res_dir / "표본_점검.yaml").write_text(yaml.safe_dump(sample, allow_unicode=True, sort_keys=True), encoding="utf-8")
     print(f"눈가림 풂: 판정 {n}건(질문 {len(ans or {})}개) · 표본 {len(sample)}개 → evaluation/results/사람_판정.yaml·표본_점검.yaml")
+    if no_basis:
+        print(f"  근거 없는 '진짜 결함' {len(no_basis)}개를 잘못된 신고로 셈(D-140): 질문 {', '.join(map(str, no_basis))}")
     return 0
 
 

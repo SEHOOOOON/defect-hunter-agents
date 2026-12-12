@@ -47,6 +47,19 @@ def _bad_fields(it: dict, req: dict) -> bool:
     return False
 
 
+
+def by_times(kept: list[dict], work: list[dict]) -> tuple[list[dict], dict]:
+    """2026-12-12 사용자 결정(D-140, '여러 번 나온 것 먼저'): 재현 상한(MAX_REPRO) 안에 들 의심을 들어온 순서가 아니라
+    같은 질문·같은 증상(같은 글·같은 요소)을 여러 번 짚은 것부터 고름(같으면 들어온 순서). 뒤 라운드 의심이 순서만으로 잘리지 않게.
+    (정렬한 목록, id(의심) → 나온 횟수)를 돌려줌."""
+    from collections import Counter
+    sym = lambda it: (it.get("symptom"), it.get("quote") or it.get("element"))  # noqa: E731
+    n_q = Counter(it["question_key"] for it in kept)
+    n_s = Counter(sym(it) for it in kept)
+    times = {id(it): max(n_q[it["question_key"]], n_s[sym(it)]) for it in work}
+    return sorted(work, key=lambda it: -times[id(it)]), times
+
+
 class FreeHunter:
     def __init__(self, ex, log):
         self.ex, self.log = ex, log
@@ -139,6 +152,7 @@ class FreeHunter:
                 continue
             seen.add(k)
             work.append(it)
+        work, times = by_times(self.kept, work)
         suspects = []
         for n, it in enumerate(work[:MAX_REPRO], 1):
             sid = f"F-{run_id}-{n:03d}"
@@ -156,7 +170,8 @@ class FreeHunter:
             sym = f"잘못 나온 글 '{it.get('quote')}'" if it["symptom"] == "wrong_text" else f"안 바뀐 화면 요소 '{it.get('element')}'"
             s = {"id": sid, "kind": "outside", "source": "규칙 밖 탐색관", "verdict": "suspicious", "heuristic": "요구사항·화면 일관성(규칙 카드 없이)",
                  "refs": [it["map_id"]], "evidence_ids": [it["evidence_id"]], **{k: it.get(k) for k in
-                 ("symptom", "quote", "element", "expectation", "reason", "question_key")}, "seq_a": steps, "repro": rep, "status": status}
+                 ("symptom", "quote", "element", "expectation", "reason", "question_key")}, "seq_a": steps, "repro": rep, "status": status,
+                 "seen_times": times[id(it)]}
             md = [f"# {sid} 기준 밖 의심(규칙 밖 탐색관): {it['expectation']}", "",
                   f"- **상태**: {status} — 규칙 카드 위반이 아님. 결함인지와 규칙을 더할지는 사람이 정함",
                   f"- **증상**: {sym}", f"- **요구사항대로라면**: {it['expectation']}", f"- **AI 이유**: {it['reason']}",

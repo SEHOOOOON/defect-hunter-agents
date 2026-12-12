@@ -14,3 +14,10 @@ def pw_browser():
         browser = p.chromium.launch()
         yield browser
         browser.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_sleep(monkeypatch):
+    """AI 일시 실패 뒤 기다림(D-140: 1분·5분·5분)을 시험에서는 0으로. 다시 부르는 횟수는 그대로 봄."""
+    from hunter import claude_runner
+    monkeypatch.setattr(claude_runner, "RETRY_WAITS_S", (0, 0, 0))

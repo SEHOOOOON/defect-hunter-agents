@@ -46,7 +46,7 @@ def jobs_for(kind: str) -> list[dict]:
         # 고정 TC·결과 올리기)을 작게. 'AI 미호출'은 사본마다·v2에 씨앗 1번 1,000동작, 'AI 호출'은 첫째 보통·어려운 결함 사본에
         # 본 평가와 같은 7,000동작(2026-11-29 QA 검증: 탐색 설계관은 공통 앞부분 약 4,900동작 뒤에야 불려 600동작으로는 확인이 안 됨)
         jobs = run_eval.merged_plan(targets=BOARDS)
-        # 'AI 호출'은 첫째 보통·어려운 결함 사본에만(v2는 모든 사본이 3번이라 종류로 고름, 2026-12-02)
+        # 'AI 호출'은 첫째 보통·어려운 결함 사본에만(v2는 모든 사본이 'AI 호출' 2번 — 예전 3번, D-137 — 이라 종류로 고름, 2026-12-02)
         firsts = {next((j["group"] for j in jobs if j.get("kind") == k), None) for k in ("보통", "어려움")} - {None}
         if not firsts:
             firsts = {j["group"] for j in jobs if j["arm"] == "ai_team" and j["seed"] == 2}

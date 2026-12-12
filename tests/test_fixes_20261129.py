@@ -104,7 +104,7 @@ def test_시트2_눈가림은_방식을_가리고_답을_풀어_씀(monkeypatch,
     (tmp_path / "docs" / "점검").mkdir(parents=True)
     (tmp_path / "evaluation" / "results").mkdir(parents=True)
     (tmp_path / "docs" / "점검" / "시트2_본평가_대응표.json").write_text(json.dumps({**c, "ask": sheet2.ordered(c)}, ensure_ascii=False), encoding="utf-8")
-    (tmp_path / "evaluation" / "results" / "사람_판정_눈가림.yaml").write_text("1: {판정: 진짜 결함, 묶음: 표시}\n", encoding="utf-8")
+    (tmp_path / "evaluation" / "results" / "사람_판정_눈가림.yaml").write_text("1: {판정: 진짜 결함, 근거: REQ-004, 묶음: 표시}\n", encoding="utf-8")
     (tmp_path / "evaluation" / "results" / "표본_점검_눈가림.yaml").write_text("1: 맞음\n", encoding="utf-8")
     sheet2.unblind(tmp_path / "본평가.json")
     human = yaml.safe_load((tmp_path / "evaluation" / "results" / "사람_판정.yaml").read_text(encoding="utf-8"))
