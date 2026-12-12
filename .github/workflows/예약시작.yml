@@ -1,0 +1,40 @@
+# 리허설 예약 시작(2026-12-12 사용자 요청: '컴퓨터가 꺼져도 2시 25분에 리허설이 실행되도록').
+# 한국 시각 2026-12-12 14:25 = UTC 05:25에 본평가 작업을 '리허설'(plan=rehearsal)로 한 번 시작함. AI는 이 작업에서 부르지 않음.
+# GitHub 예약은 붐비면 늦게 시작할 수 있음. 그날이 아니거나, 그날 이미 시작된 본평가 실행이 있으면 아무것도 하지 않음(두 번 시작 방지).
+# 리허설이 끝나면 이 파일은 지움(임시).
+name: 리허설 예약 시작
+
+on:
+  schedule:
+    - cron: "25 5 12 12 *"
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "미리 보기만(true면 시작하지 않고 할 일만 보임)"
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 그날 한 번만, 이미 시작된 리허설이 없으면 시작
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry || 'false' }}
+        run: |
+          today=$(date -u +%Y-%m-%d)
+          echo "지금(UTC) $(date -u '+%Y-%m-%d %H:%M')"
+          if [ "$today" != "2026-12-12" ]; then echo "예약한 날(2026-12-12)이 아님 — 아무것도 안 함"; exit 0; fi
+          n=$(gh run list -R "$GITHUB_REPOSITORY" -w 본평가 --created ">=2026-12-12T05:00:00Z" --json databaseId --jq length)
+          echo "그날 05:00 UTC 뒤에 시작된 본평가 실행: ${n}개"
+          if [ "$n" != "0" ]; then echo "이미 시작된 실행이 있음 — 다시 시작하지 않음"; exit 0; fi
+          if [ "$DRY" = "true" ]; then echo "미리 보기: 실제라면 여기서 본평가를 plan=rehearsal로 시작함"; exit 0; fi
+          gh workflow run 본평가.yml -R "$GITHUB_REPOSITORY" --ref main -f plan=rehearsal
+          echo "본평가(리허설) 시작 요청함"
