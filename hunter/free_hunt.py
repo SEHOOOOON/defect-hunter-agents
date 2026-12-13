@@ -12,6 +12,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
 
 from hunter import claude_runner, screen_map
@@ -21,7 +23,8 @@ PROMPT = ROOT / "agents" / "free_hunter.md"
 SCHEMA_PATH = ROOT / "docs" / "계약" / "schemas" / "free_hunter.schema.json"
 SRS = ROOT / "docs" / "v2" / "02_PRODUCT_SRS_v2.md"
 CHUNK = 80000      # 한 번에 보내는 지도 크기(글자). 7,000동작 지도(약 34만 자)는 4~5번에 나눠 보냄
-MAX_REPRO = 10     # 재현해 볼 의심 수 상한(재현 하나 = 새 창 2번, 실행 시간 상한)
+MAX_REPRO = None   # 재현해 볼 의심 수 상한 없음(2026-12-13 사용자 '제한을 푸는 게 어때', D-146. 10은 리허설에서 이미 꽉 찼음). 재현은 AI를 부르지 않음
+REPRO_MARGIN_S = 15 * 60   # 대신 일 끝(DH_AI_STEP_END)까지 이만큼 안 남으면 남은 재현을 건너뜀 — 원장 쓰기·올리기 몫. 일 시간 상한을 넘기면 실행 전체를 잃음
 
 
 def _split(groups: list[dict], size: int) -> list[list[dict]]:
@@ -154,7 +157,11 @@ class FreeHunter:
             work.append(it)
         work, times = by_times(self.kept, work)
         suspects = []
-        for n, it in enumerate(work[:MAX_REPRO], 1):
+        end = float(os.environ.get("DH_AI_STEP_END") or 0)
+        for n, it in enumerate(work if MAX_REPRO is None else work[:MAX_REPRO], 1):
+            if end and time.time() + REPRO_MARGIN_S > end:
+                self.log(f"  일 끝 시각이 가까워 남은 의심 {len(work) - n + 1}개는 재현하지 않음")
+                break
             sid = f"F-{run_id}-{n:03d}"
             steps = prefixes.get(it["evidence_id"]) or []
             script = out_dir / "candidates" / sid / "repro.py"
@@ -181,8 +188,8 @@ class FreeHunter:
             suspects.append(s)
             self.log(f"  {sid}: 규칙 밖 탐색관 의심 {it['expectation'][:40]} → 다시 해 보기 {rep['reproduced']}/2번 일어남")
         out = {"calls": len(self.calls), "actions": self.actions, "reviewed_steps": self.reviewed_steps, "map_groups": len(self.shown),
-               "kept": len(self.kept), "dropped_by_citation": len(self.dropped), "tried": min(len(work), MAX_REPRO),
-               "skipped_over_cap": max(0, len(work) - MAX_REPRO), "suspects": suspects}
+               "kept": len(self.kept), "dropped_by_citation": len(self.dropped), "tried": len(suspects),
+               "skipped_over_cap": len(work) - len(suspects), "suspects": suspects}
         (out_dir / "free_hunt.json").write_text(json.dumps({**out, "kept_items": self.kept, "dropped_items": self.dropped}, ensure_ascii=False, indent=1) + "\n",
                                                 encoding="utf-8")
         self.log(f"  규칙 밖 탐색관(AI): 화면 변화 묶음 {len(self.shown)}개(단계 {self.reviewed_steps}개 전부) 검토 · 누르기 {self.actions}번 · "

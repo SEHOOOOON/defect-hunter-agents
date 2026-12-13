@@ -67,4 +67,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")   # 기록의 ❄ 같은 글자를 cp949 화면이 못 찍어 멈췄음(2026-12-13)
     sys.exit(main())

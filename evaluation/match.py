@@ -51,7 +51,8 @@ def known_match(f: dict) -> str | None:
 
 def passes(script: Path, target: Path) -> bool | None:
     r = repro.run_script(script, times=1, env_target=target)[0]
-    return None if r is None else (r is False)
+    # '전제 안 맞음'(pre)은 증상이 있는지 확인 자체를 못 한 것 → 모름(2026-12-13 본 평가 전 검증, D-145). 예전엔 '증상 그대로'로 읽어 진짜 원인을 뺐음
+    return None if r in (None, "pre") else (r is False)
 
 
 UNSCORABLE = "짝 불명: 재현 스크립트 실행 오류(사람 확인 — 심은 결함인지 못 가림, 분석 계획 v2판 5-1)"

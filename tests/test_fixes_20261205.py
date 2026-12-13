@@ -104,3 +104,18 @@ def test_v2_selection_or_shown_change_clears_pressed():
     ctx.pressed = {"mode"}
     oracle.update_pressed(step("v2:local_temp", [1], [1], [_d(1), _d(2)], [_d(1), _d(2, fan="HIGH")]), ctx)   # 안 보이는 장비만 바뀜
     assert ctx.pressed == {"mode"}
+
+
+def test_free_hunt_no_count_cap_but_stops_near_job_end(tmp_path, monkeypatch):
+    """2026-12-13 사용자 '재현 상한을 풀자'(D-146): 개수 상한은 없고, 일 끝 시각이 15분 안이면 남은 재현을 건너뜀."""
+    (tmp_path / "steps.jsonl").write_text("", encoding="utf-8")
+    fh = free_hunt.FreeHunter.__new__(free_hunt.FreeHunter)
+    fh.ex, fh.log = SimpleNamespace(out_dir=tmp_path, target="x"), (lambda *_: None)
+    fh.shown, fh.calls, fh.taken, fh.actions, fh.reviewed_steps, fh.dropped = set(), [], 0, 0, 0, []
+    fh.kept = [{"question_key": f"q{i}", "evidence_id": f"E-{i}", "map_id": "R2-M001", "symptom": "no_change", "element": f"카드{i}"}
+               for i in range(25)]
+    monkeypatch.setattr(fh, "review", lambda *a, **k: [], raising=False)
+    assert free_hunt.MAX_REPRO is None
+    monkeypatch.setenv("DH_AI_STEP_END", str(free_hunt.time.time() + 10 * 60))   # 일 끝까지 10분
+    _, out = fh.finish(tmp_path, "x", "T")
+    assert out["tried"] == 0 and out["skipped_over_cap"] == 25

@@ -284,13 +284,26 @@ def _apply_like(step, b, a, out):
             if ad[i].get(f) != bd[i].get(f):
                 out.append(("R-CMD-003-1", i, f, bd[i].get(f), ad[i].get(f), "응답하지 않은 장비는 값 그대로"))
     sent = {j["id"] for j in jobs}
+    failed = ({j["id"] for j in jobs if j.get("result") == "FAILED"} & sent) or \
+        {i for i in sent if i in _v2(a).get("no_response", []) or _dev(a).get(i, {}).get("errorCode")}
+    # 견줄 명령 묶음: 이번 단계에 보낸 묶음 + 앞 단계에서 보내 누르기 전에 처리 중이었고 이번 단계 중에 다 끝난 묶음(같은 묶음 번호끼리).
+    # 2026-12-13 리허설 결함 없는 판 씨앗 2: '기다리지 않고 적용'한 잠금 명령이 다음 '전체 빠른 켜기' 중에 끝나며 띄운
+    # '1대 중 1대가 응답하지 않아…'를 빠른 켜기(보낸 1대·실패 0대)와 견줘 잘못 신고(재현 2/2, 화면은 맞음).
+    # 이력 쪽은 2026-12-01부터 앞 단계 명령이 남긴 것을 뺐는데 안내 숫자 쪽에는 빠져 있었음.
+    pend_b = {j["seq"] for j in _jobs(b) if j.get("done") is None} - {j["seq"] for j in jobs}
+    groups = [(sent, failed)]
+    for q in sorted(pend_b):
+        g = [j for j in _jobs(a) if j["seq"] == q]
+        if g and all(j.get("done") is not None for j in g):
+            groups.append(({j["id"] for j in g}, {j["id"] for j in g if j.get("result") == "FAILED"}))
     for t in _toasts(step):
         # 이유가 섞이면 '(응답 없음: A · 오류 상태: B · 통신 끊김: C · 재부팅 중: D)'로 나눠 적음(2026-12-08 화면 고침)
         m = re.search(r"(\d+)대 중 (\d+)대가 (?:응답하지 않아 )?적용되지 않았습니다\(([^)]*)\)", t)
         if m and sent:
-            failed = ({j["id"] for j in jobs if j.get("result") == "FAILED"} & sent) or                 {i for i in sent if i in _v2(a).get("no_response", []) or _dev(a)[i].get("errorCode")}
             names = {x.strip() for p in m.group(3).split(" · ") for x in p.split(":")[-1].split(",")}
-            if int(m.group(1)) != len(sent) or int(m.group(2)) != len(failed) or names != {_name(a, i) for i in failed}:
+            # shortcut: 견줄 묶음 중 하나라도 숫자·이름이 맞으면 통과 — 앞 단계 묶음이 우연히 같은 숫자·같은 장비면 이번 단계의 틀린 안내를 놓침. 그런 놓침이 실제로 보이면 안내마다 묶음을 하나로 짝지음
+            if not any(int(m.group(1)) == len(gs) and int(m.group(2)) == len(gf) and names == {_name(a, i) for i in gf}
+                       for gs, gf in groups):
                 out.append(("R-CMD-003-3", None, "toast", f"{len(sent)}대 중 {len(failed)}대({', '.join(sorted(_name(a, i) for i in failed))})", t, "안내 숫자·이름"))
     # 처리 중이라 뺀 장비: 누르기 전에도, 보낸 직후 읽을 때도 처리 중·재부팅 중이고 새 명령을 받지 않은 장비만(그사이 끝난 장비는 판단 안 함)
     busy = {i for i in (set(_v2(b).get("processing", [])) | set(_v2(b).get("rebooting", []))) & set(b["internal"]["selected"] or [])

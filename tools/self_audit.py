@@ -163,7 +163,7 @@ def audit(run_dir: Path) -> tuple[dict, list[str]]:
         if n_s >= 4 and (fr.get("dropped_by_citation") or 0) / n_s > LIMITS["free_drop_rate"]:
             flags.append(f"규칙 밖 탐색관 의심 {n_s}개 중 {fr['dropped_by_citation']}개가 인용 검사로 버려짐 — 화면 변화 지도를 잘못 읽는지 볼 것(free_hunt.json)")
         if fr.get("skipped_over_cap"):
-            flags.append(f"규칙 밖 탐색관 의심 중 재현 상한(10개)을 넘어 재현 안 한 것 {fr['skipped_over_cap']}개")
+            flags.append(f"규칙 밖 탐색관 의심 중 상한이나 일 끝 시각 때문에 재현 안 한 것 {fr['skipped_over_cap']}개")
         if acted and (fr.get("reviewed_steps") or 0) < acted * 0.95:
             flags.append(f"규칙 밖 탐색관이 본 단계 {fr.get('reviewed_steps')}개 < 누른 수 {acted} — 지도가 모든 단계를 덮지 못함")
 

@@ -1,7 +1,7 @@
 # 자동 다시 돌리기(2026-11-30, 사용자 지시, D-88·D-91): '본평가'가 실패로 끝나면 GitHub 안에서 이유를 보고,
 # 구독 5시간 한도 때문이면 초기화 시각 + 5분까지 기다렸다가 실패한 일만 다시 돌림(성공한 일은 그대로). 컴퓨터를 꺼도 됨.
 # 한도가 아닌 실패(탐색 프로그램 문제 등)는 다시 돌리지 않고 기록만 남김(분석 계획 v2 4절: 사람이 정함).
-# 시도는 5번째까지만(무한 반복 막기). 기다림은 최대 5시간 40분(일 하나의 6시간 상한 안).
+# 시도는 8번째까지만(무한 반복 막기, 2026-12-13 D-145: 5번은 AI 실행 9개에 빠듯해 늘림 — 실패한 일만 다시 돌아 비용은 그대로). 기다림은 최대 5시간 40분(일 하나의 6시간 상한 안).
 name: 자동 다시 돌리기
 
 on:
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   retry:
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 5
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 8
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -30,6 +30,24 @@ jobs:
           if ! grep -qiE "hit your|usage limit|limit reached|구독 한도" failed.log; then
             echo "구독 한도가 아닌 실패 — 다시 돌리지 않음(사람이 봄)"
             grep -aE "실패 —|Error|error" failed.log | tail -20 || true
+            exit 0
+          fi
+          # 2026-12-13 본 평가 전 검증(D-145): 실패한 탐색 일 가운데 한도가 아닌 이유로 실패한 일이 하나라도 있으면 자동으로 다시 돌리지 않음.
+          # 예전엔 한도 문구가 한 줄이라도 있으면 실패한 일을 모두 다시 돌려, 같은 이유로 또 실패할 'AI 호출' 일에 사용량을 버렸음.
+          # 한도로 실패한 일은 '실패 규칙으로 판단' 단계가 '구독 한도 문구:'를 찍음(evaluation/cloud.py cmd_check). 기록 한 줄의 첫 칸 = 일 이름
+          other=$(python3 - <<'PY'
+          fail, lim = set(), set()
+          for l in open("failed.log", encoding="utf-8", errors="replace"):
+              job = l.split("\t", 1)[0]
+              if job.startswith("explore"):
+                  fail.add(job)
+                  if "구독 한도 문구:" in l:
+                      lim.add(job)
+          print("; ".join(sorted(fail - lim)))
+          PY
+          )
+          if [ -n "$other" ]; then
+            echo "한도가 아닌 이유로 실패한 일이 있음 — 자동으로 다시 돌리지 않음(사람이 봄): $other"
             exit 0
           fi
           # 2026-12-12 사용자 결정(D-140): 다시 열리는 시각을 못 읽었으면(날짜가 붙은 주간 한도 등) 자동으로 다시 돌리지 않음(사람이 시작)

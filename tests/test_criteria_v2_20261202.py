@@ -131,10 +131,12 @@ def test_3_확인_시간은_질문_기준으로_합격_항목당도_같이(monke
     # 질문 2개(항목 8개)를 10분에 봄 → 질문당 5분(❌), 항목당 1.25분
     hp.write_text(yaml.safe_dump({"R1": {f"I-{i}": {"판정": "잘못된 신고", "질문": 1 + (i % 2)} for i in range(8)}},
                                  allow_unicode=True), encoding="utf-8")
-    tf.write_text("시작: '10:00'\n끝: '10:10'\n", encoding="utf-8")
+    tf.write_text("시작: 10:00\n끝: 10:10\n", encoding="utf-8")   # 따옴표 없이 적어도 됨(YAML은 600·610으로 읽음, 2026-12-13)
     c = final_report.criteria(Path("p"), [])
     p = c["사람 부담"]
     assert (p["한 건 평균(분)"], p["질문 수"], p["항목당(분)"], p["이슈 수"]) == (5.0, 2, 1.25, 8)
     row3 = [x for x in final_report.criteria_lines(c) if x.startswith("| ③")][0]
     assert "질문당 5.0분(질문 2개)" in row3 and "항목당 1.25분(8건)" in row3 and "❌" in row3
+    tf.write_text("시작: 10:00:00\n끝: '10:10:30'\n", encoding="utf-8")   # 초까지 적어도(따옴표 없으면 YAML이 초 단위 정수로 읽음) 같은 값, D-145
+    assert final_report.criteria(Path("p"), [])["사람 부담"]["한 건 평균(분)"] == 5.0
 

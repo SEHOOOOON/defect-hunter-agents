@@ -321,7 +321,8 @@ def build_variant(browser, folder: Path, spec: dict, clean: str) -> dict:
         for d in accepted:
             text = apply_one(text, d)
         full.write_text(text, encoding="utf-8")
-    spec_out = {"variant_id": spec["variant_id"], "defects": accepted}
+    # 출제 모델도 남김(2026-12-13 D-145: 빠지면 merge_bank가 모두 기본 모델로 적어 출제 모델별 표가 한 줄뿐이었음)
+    spec_out = {"variant_id": spec["variant_id"], "defects": accepted, "author_model": spec.get("author_model")}
     (folder / "spec.json").write_text(json.dumps(spec_out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     proof = {"variant_id": spec["variant_id"], "variant_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest().upper(),
              "proofs": [{"defect_id": d["defect_id"], "observable": True} for d in accepted], "verdicts": verdicts}
