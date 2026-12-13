@@ -33,7 +33,9 @@ CACHE = ROOT / "evaluation" / "hardness_clean_cache.json"
 
 def charters() -> list[dict]:
     out = []
-    for ch in charter_lib.systematic(SEED, rounds=ROUNDS) + (charters_v2.systematic(SEED) if V2 else []):
+    # v2 기능×조건을 앞에(2026-12-13 D-150): 어려운 결함은 모두 v2 기능에 내므로 차이가 대개 여기서 먼저 남 → 첫 차이에서 더 일찍 멈춤.
+    # '하나라도 다르면 쉬움'은 순서와 상관없어 판정은 같음. 고친 판 저장값은 차터 ID로 찾으므로 그대로 씀
+    for ch in (charters_v2.systematic(SEED) if V2 else []) + charter_lib.systematic(SEED, rounds=ROUNDS):
         steps, dropped = validate_charter(ch)
         if steps and not dropped:
             out.append({"charter_id": ch["charter_id"], "steps": steps})
@@ -53,14 +55,16 @@ def clean_snapshots(browser, chs: list[dict]) -> dict:
 
 
 def check(board: Path, browser=None) -> dict:
-    """{'hard': bool, 'differing_charters': n, 'charters': N}. 다른 차터 ID는 개발용에서만 씀(봉인에는 수만)."""
+    """{'hard': bool, 'differing_charters': n, 'charters': N}. 다른 차터 ID는 개발용에서만 씀(봉인에는 수만).
+    첫 차이에서 멈춤(2026-12-13 D-150): 하나라도 다르면 '쉬움'으로 정해지므로 나머지는 결과를 바꾸지 않음. 그래서 n은 0 또는 1.
+    예전엔 288개를 끝까지 돌려 결함 10개 판정에 2시간 35분(대부분 반려될 결함)이 걸렸음. 통과할 결함은 그대로 전부 돌림."""
     own = browser is None
     p = sync_playwright().start() if own else None
     browser = browser or p.chromium.launch()
     try:
         chs = charters()
         base = clean_snapshots(browser, chs)
-        diff = [ch["charter_id"] for ch in chs if snapshot(browser, board, ch["steps"]) != base[ch["charter_id"]]]
+        diff = next(([ch["charter_id"]] for ch in chs if snapshot(browser, board, ch["steps"]) != base[ch["charter_id"]]), [])
     finally:
         if own:
             browser.close()
@@ -75,7 +79,7 @@ def main(argv=None) -> int:
         for f in folders:
             r = check(f / "virtual-controller.html", b)
             print(f"{f.name}: {'어려움(지금 방식으로 안 보임)' if r['hard'] else '쉬움(지금 방식으로 보임)'} · 차터 {r['charters']}개 중 "
-                  f"고친 판과 다른 것 {r['differing_charters']}개 {r['first_differing']}")
+                  f"처음 다른 것 {r['first_differing'] or '없음'}(첫 차이에서 멈춤, D-150)")
         b.close()
     return 0
 

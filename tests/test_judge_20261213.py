@@ -61,3 +61,17 @@ def test_채점은_전제_안_맞음을_증상_그대로로_읽지_않음(monkey
     assert M.passes(Path("s.py"), Path("D1")) is None
     why = {}
     assert M.one_by_one(Path("s.py"), {"D1": Path("D1"), "D2": Path("D2")}, why) == [] and why["exec_error"] == ["D1"]
+
+
+def test_어려움_판정은_첫_차이에서_멈추고_판정은_같음(monkeypatch):
+    """2026-12-13 D-150: 하나라도 다르면 '쉬움'이라 첫 차이 뒤는 돌리지 않음. 모두 같으면 끝까지 돌려 '어려움'."""
+    from pathlib import Path
+    from evaluation import hardness as H
+    chs = [{"charter_id": f"C{i}", "steps": []} for i in range(288)]
+    monkeypatch.setattr(H, "charters", lambda: chs)
+    monkeypatch.setattr(H, "clean_snapshots", lambda b, c: {ch["charter_id"]: "같음" for ch in c})
+    for differ_at, want_runs, want_hard in ((5, 6, False), (None, 288, True)):
+        ran = []
+        monkeypatch.setattr(H, "snapshot", lambda b, board, steps, ran=ran, d=differ_at: ran.append(1) or ("다름" if len(ran) - 1 == d else "같음"))
+        r = H.check(Path("x.html"), browser=object())
+        assert (len(ran), r["hard"], r["differing_charters"]) == (want_runs, want_hard, 0 if want_hard else 1)
