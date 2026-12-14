@@ -1,0 +1,151 @@
+{
+ "made": "2026-12-14T07:02:31+00:00",
+ "kind": "cloud-merged",
+ "ai_cap_usd": null,
+ "jobs": [
+  {
+   "job": "A-MN-01-1",
+   "group": "MN-01",
+   "kind": "보통",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-MN-01-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7124,
+    "confirmed": 51,
+    "exec_errors": 127,
+    "cost_usd": 13.235,
+    "ai_waits": 0
+   }
+  },
+  {
+   "job": "K-MN-01-1",
+   "group": "MN-01",
+   "kind": "보통",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-MN-01-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 39,
+    "exec_errors": 237,
+    "cost_usd": 0,
+    "ai_waits": 0
+   }
+  },
+  {
+   "job": "A-MN-02-1",
+   "group": "MN-02",
+   "kind": "보통",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-02/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-MN-02-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7096,
+    "confirmed": 17,
+    "exec_errors": 139,
+    "cost_usd": 12.846,
+    "ai_waits": 0
+   }
+  },
+  {
+   "job": "K-MN-02-1",
+   "group": "MN-02",
+   "kind": "보통",
+   "arm": "code_only",
+   "target": "p3-sealed/targets/MN-02/virtual-controller.html",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-MN-02-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 15,
+    "exec_errors": 228,
+    "cost_usd": 0,
+    "ai_waits": 0
+   }
+  },
+  {
+   "job": "A-clean-1",
+   "group": "clean",
+   "kind": null,
+   "arm": "ai_team",
+   "target": "clean",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "A-clean-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7115,
+    "confirmed": 0,
+    "exec_errors": 109,
+    "cost_usd": 13.646,
+    "ai_waits": 1
+   }
+  },
+  {
+   "job": "K-clean-1",
+   "group": "clean",
+   "kind": null,
+   "arm": "code_only",
+   "target": "clean",
+   "budget": 7000,
+   "seed": 1,
+   "run_id": "K-clean-1",
+   "status": "끝남",
+   "summary": {
+    "actions": 7000,
+    "confirmed": 0,
+    "exec_errors": 258,
+    "cost_usd": 0,
+    "ai_waits": 0
+   }
+  },
+  {
+   "job": "A-MN-01-2",
+   "group": "MN-01",
+   "kind": "보통",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-01/virtual-controller.html",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": "A-MN-01-2",
+   "status": "끝남",
+   "summary": {
+    "actions": 7124,
+    "confirmed": 47,
+    "exec_errors": 138,
+    "cost_usd": 12.677,
+    "ai_waits": 1
+   }
+  },
+  {
+   "job": "A-MN-02-2",
+   "group": "MN-02",
+   "kind": "보통",
+   "arm": "ai_team",
+   "target": "p3-sealed/targets/MN-02/virtual-controller.html",
+   "budget": 7000,
+   "seed": 2,
+   "run_id": "A-MN-02-2",
+   "status": "끝남",
+   "summary": {
+    "actions": 7123,
+    "confirmed": 15,
+    "exec_errors": 139,
+    "cost_usd": 12.783,
+    "ai_waits": 1
+   }
+  }
+ ]
+}
