@@ -85,9 +85,12 @@ jobs:
         run: |
           set +e
           if [ "${{ matrix.board }}" = clean ]; then t=clean; else t="sealed/v3_결함판/묶음/${{ matrix.board }}/virtual-controller.html"; fi
-          timeout 130m python -m hunter.run --target "$t" --charters deep --budget 7000 --seed 1 --no-ai --run-id "T-탐색-${{ matrix.board }}"
-          echo $? > "runs/T-탐색-${{ matrix.board }}/exit_code"
-          gzip -9 "runs/T-탐색-${{ matrix.board }}/steps.jsonl"
+          timeout 130m python -m hunter.run --target "$t" --charters deep --budget 7000 --seed 1 --no-ai --run-id "T-explore-${{ matrix.board }}"   # 실행 이름은 영문·숫자만 받음(12-20 첫 실행 10개 모두 거절됨)
+          rc=$?
+          d="runs/T-explore-${{ matrix.board }}"
+          [ -f "$d/steps.jsonl" ] || { echo "탐색 기록이 없음(끝 코드 $rc) — 실패로 멈춤"; exit 1; }
+          echo $rc > "$d/exit_code"
+          gzip -9 "$d/steps.jsonl"
           exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -114,7 +117,7 @@ jobs:
       - name: 채점(정답은 이 단계에서만 읽음)
         env: { PYTHONIOENCODING: utf-8 }
         run: |
-          for f in runs/T-탐색-*/steps.jsonl.gz; do [ -f "$f" ] && gunzip "$f"; done
+          for f in runs/T-explore-*/steps.jsonl.gz; do [ -f "$f" ] && gunzip "$f"; done
           python tools/v3_결함판.py lock check
           python tools/v3_결함판.py grade sealed/v3_결함판 _out | tee _out_합계.txt
           mv _out_합계.txt _out/합계.txt

@@ -130,7 +130,7 @@ def grade(sealed: Path, out: Path) -> int:
     fixed = set(yaml.safe_load((ROOT / "rules/v2/식_고침.yaml").read_text(encoding="utf-8")) or {})
     kind = lambda c: "손" if c in hand else "사람이 고친 초안" if c in fixed else "AI 초안"
     runs = ROOT / "runs"
-    explore = {p.name[len("T-탐색-"):]: scan(p, cards)[0] for p in runs.glob("T-탐색-*")}
+    explore = {p.name[len("T-explore-"):]: scan(p, cards)[0] for p in runs.glob("T-explore-*")}   # 탐색 실행 이름은 영문만(hunter.run, 12-20 첫 실행에서 거절됨)
     per_defect, per_card = {}, {}
     for a in answers(sealed):
         d, card = a["결함"], a["카드"]
