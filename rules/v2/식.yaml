@@ -1,0 +1,111 @@
+# 규칙 카드의 '식'(v3 2단계, D-171·D-172). 카드 글(rule_cards.yaml)은 그대로 두고, 판정에 쓰는 식만 여기에 둡니다.
+# 칸: 언제(참거짓, 선택) · 대상(목록, 각 항목이 i, 선택) · 기대(참거짓) · 값(위반 때 보여 줄 실제 값, 선택)
+# 12-19: 식 모양을 정하려고 작업 세션이 상태만 보는 카드 9장을 손으로 씀(나머지는 카드 글만 보는 AI가 초안).
+R-GRP-001-1:
+  기대: len([j for g in 그룹 for j in g["ids"]]) == len({j for g in 그룹 for j in g["ids"]})
+R-GRP-001-5:
+  대상: "[j for j in 화면_그룹표시 if j in 장비]"
+  기대: (화면_그룹표시[i] or None) == next((g["name"] for g in 그룹 if i in g["ids"]), None)
+  값: 화면_그룹표시[i]
+R-CMD-004-1:
+  대상: 화면_배지
+  기대: ("응답 없음" in 화면_배지[i]) == (i in 응답없음 and i not in 처리중)
+  값: 화면_배지[i]
+R-LOCAL-004-2:
+  대상: 화면_배지
+  기대: ("재부팅 중" in 화면_배지[i]) == (i in 재부팅중)
+  값: 화면_배지[i]
+R-HIST-002-1:
+  기대: all(y["n"] == x["n"] + 1 for x, y in zip(이력끝, 이력끝[1:]))
+R-HIST-002-2:
+  기대: 이력길이 <= 500
+  값: 이력길이
+R-TEMP-001-V2-2:
+  대상: 예약
+  기대: (i.get("set") or {}).get("setTemp") is None or isinstance(i["set"]["setTemp"], int) and 16 <= i["set"]["setTemp"] <= 30
+R-GRP-002-3:
+  기대: len([r for r in 화면_그룹목록 if "그룹 없음" not in r]) == len(그룹) and all(any(g["name"] in r and str(len(g["ids"])) + "대" in r for r in 화면_그룹목록) for g in 그룹)
+R-SCH-001-2:
+  기대: len([r for r in 화면_예약목록 if "예약 없음" not in r]) == len(예약) and all(any((x.get("name") or "") in r for r in 화면_예약목록) for x in 예약)
+
+# ── 동작 전후를 보는 카드(12-19, 모양 확인용으로 손으로 씀) ──
+공통:
+  그룹밖: "[j for j in 장비 if not any(j in g['ids'] for g in 그룹)]"
+  상태칸: >-
+    {"운전": [j for j, d in 장비.items() if d["status"] == "OPERATION" and not d.get("errorCode")],
+     "정지": [j for j, d in 장비.items() if d["status"] not in ("OPERATION", "OFFLINE") and not d.get("errorCode")],
+     "통신 불가": [j for j, d in 장비.items() if d["status"] == "OFFLINE"],
+     "에러": [j for j, d in 장비.items() if d.get("errorCode") and d["status"] != "OFFLINE"]}
+  현황열: '{"전체": list(장비), "그룹 밖": 그룹밖, **{g["name"]: g["ids"] for g in 그룹}}'
+  PATCH장비: int(찾기(r"^/api/devices/(\d+)$", API["경로"])[0]) if API is not None and API["방법"] == "PATCH" and 찾기(r"^/api/devices/(\d+)$", API["경로"]) else None
+  PATCH본문맞음: >-
+    PATCH장비 is not None and bool(API["본문"]) and all(k in ("status", "mode", "setTemp", "fanSpeed", "locked") for k in API["본문"])
+    and ("setTemp" not in API["본문"] or isinstance(API["본문"]["setTemp"], int) and not isinstance(API["본문"]["setTemp"], bool) and 16 <= API["본문"]["setTemp"] <= 30)
+    and API["본문"].get("mode", "COOL") in ("COOL", "HEAT", "FAN", "DRY", "AUTO") and API["본문"].get("fanSpeed", "LOW") in ("LOW", "MED", "HIGH", "AUTO")
+    and API["본문"].get("status", "STOP") in ("OPERATION", "STOP") and isinstance(API["본문"].get("locked", False), bool)
+  PATCH검사대상: PATCH본문맞음 and PATCH장비 in 전.장비
+  PATCH앞조건: PATCH검사대상 and API["역할"] != "VIEWER" and 전.게이트웨이 and PATCH장비 not in 요청때_바쁨
+  PATCH받음: PATCH앞조건 and not 전.장비[PATCH장비]["errorCode"] and not (전.장비[PATCH장비]["locked"] and API["본문"].get("locked") is not False)
+R-AUTH-001-V2-2:
+  언제: PATCH검사대상 and API["역할"] == "VIEWER"
+  기대: (API["상태"], API["오류코드"]) == (403, "FORBIDDEN")
+  값: (API["상태"], API["오류코드"])
+R-GATEWAY-001-V2-1:
+  언제: PATCH검사대상 and API["역할"] != "VIEWER" and not 전.게이트웨이
+  기대: (API["상태"], API["오류코드"]) == (503, "GATEWAY_OFFLINE")
+  값: (API["상태"], API["오류코드"])
+R-CMD-002-7:
+  언제: PATCH검사대상 and API["역할"] != "VIEWER" and 전.게이트웨이 and PATCH장비 in 요청때_바쁨 and PATCH장비 not in 전.재부팅중
+  기대: (API["상태"], API["오류코드"]) == (409, "BUSY")
+  값: (API["상태"], API["오류코드"])
+R-API-002-1:
+  언제: API is not None and isinstance(API["상태"], int) and API["상태"] >= 400
+  기대: isinstance(API["응답"], dict) and isinstance(API["응답"].get("error"), dict) and bool(API["응답"]["error"].get("code")) and bool(API["응답"]["error"].get("message"))
+  값: API["응답"]
+R-API-004-6:
+  언제: API is not None and API["방법"] == "GET" and API["경로"] == "/api/devices" and 찾기(r"unit=(?![CF]\b)", API["주소"]) is not None
+  기대: (API["상태"], API["오류코드"]) == (400, "BAD_QUERY")
+  값: (API["상태"], API["오류코드"])
+R-HIST-004-1:
+  대상: "[h for h in 새이력 if h.get('device') not in {전.장비[j]['name'] for j in 전.처리중 if j in 전.장비} and 동작 != 'clock_advance']"
+  기대: "i.get('detail', '').startswith('(API)') if 동작 == 'api' and i.get('type') == '제어' and '그룹' not in i.get('detail', '') else (동작 == 'api' or not i.get('detail', '').startswith('(API)'))"
+  값: i.get("detail")
+R-CMD-001-1:
+  대상: "[j for j in 명령 if j['result'] == 'DONE' and j.get('done') is not None and j['seq'] not in {o['seq'] for o in 전.명령 if o.get('done') is not None}]"
+  기대: i["done"] - i["sent"] <= 1750
+  값: i["done"] - i["sent"]
+R-GRP-008-1:   # 현황판: 열 = 전체·그룹마다·그룹 밖(그룹이 있고 그룹 밖 장비가 있을 때), 칸 = 그 열 장비 중 그 상태인 수
+  언제: bool(화면_현황판) and bool(화면_현황판열) and not 화면_옛값장비
+  기대: >-
+    화면_현황판열 == ["전체"] + [g["name"] for g in 그룹] + (["그룹 밖"] if 그룹 and 그룹밖 else [])
+    and all((화면_현황판.get(row) or {}).get(col) == len([j for j in 상태칸[row] if j in 현황열[col]]) for row in 상태칸 for col in 화면_현황판열)
+  값: (화면_현황판열, 화면_현황판)
+R-LOCAL-004-4:
+  언제: PATCH검사대상 and API["역할"] != "VIEWER" and 전.게이트웨이 and PATCH장비 in 요청때_바쁨 and PATCH장비 in 전.재부팅중
+  기대: (API["상태"], API["오류코드"]) == (409, "BUSY")
+  값: (API["상태"], API["오류코드"])
+R-ERROR-001-V2-1:
+  언제: PATCH앞조건 and bool(전.장비[PATCH장비]["errorCode"])
+  기대: (API["상태"], API["오류코드"]) == (409, "DEVICE_ERROR")
+  값: (API["상태"], API["오류코드"])
+R-LOCK-001-V2-2:
+  언제: PATCH앞조건 and not 전.장비[PATCH장비]["errorCode"] and 전.장비[PATCH장비]["locked"] and API["본문"].get("locked") is not False
+  기대: (API["상태"], API["오류코드"]) == (423, "LOCKED")
+  값: (API["상태"], API["오류코드"])
+R-TEMP-001-V2-1:
+  언제: PATCH장비 is not None and PATCH장비 in 전.장비 and not PATCH본문맞음
+  기대: (API["상태"], API["오류코드"]) == (400, "BAD_REQUEST")
+  값: (API["상태"], API["오류코드"])
+R-API-001-1:
+  언제: PATCH받음
+  기대: API["상태"] == 202
+  값: (API["상태"], API["오류코드"])
+R-API-003-1:
+  언제: PATCH받음 and API["상태"] == 202 and PATCH장비 not in 응답없음
+  대상: "[(f, v) for f, v in API['본문'].items() if not (전.장비[PATCH장비]['locked'] and f != 'locked')]"
+  기대: 장비[PATCH장비][i[0]] == i[1]
+  값: (i[0], 장비[PATCH장비][i[0]])
+PAGE-ERROR:   # 카드 글이 없는 기본 검사(AGENTS 4-1: 사용자 동작 중 페이지 오류는 결함 후보). 어느 제품이든 같아 AI 초안 없이 손으로 둠(D-176)
+  언제: 사람동작
+  기대: not 페이지오류
+  값: 페이지오류[:1]

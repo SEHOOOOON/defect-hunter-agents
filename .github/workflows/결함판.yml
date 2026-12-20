@@ -1,0 +1,133 @@
+# v3 2단계 다시 재기(2026-12-20, D-179): 새 결함 판을 돌리고 채점. AI는 부르지 않음.
+# 결함 판·동작 목록·정답은 비공개 정답 저장소(v3_결함판/)에만 있고, 이 실행이 읽기 전용 열쇠로 내려받아 씀.
+# 엔진 세션은 result-cards(카드별 판정)만 받음. result-defects와 기록(rec-*)은 결함 심기 세션이 '못 잡음' 다시 보기에 씀.
+# 버튼으로만 시작(Actions → v3 결함판 채점 → Run workflow).
+name: v3 결함판 채점
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.mk.outputs.shards }}
+      boards: ${{ steps.mk.outputs.boards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: sealed
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - name: 식·도구 지문이 결과 보기 전에 고정한 것과 같은지(다르면 멈춤)
+        env: { PYTHONIOENCODING: utf-8 }
+        run: python tools/v3_결함판.py lock check
+      - id: mk
+        name: 실행 목록(조각 7개 + 묶음 판과 결함 없는 판)
+        env: { PYTHONIOENCODING: utf-8 }
+        run: python tools/v3_결함판.py matrix sealed/v3_결함판 >> "$GITHUB_OUTPUT"
+
+  charters:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: sealed
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - name: 결함마다 동작 목록을 결함 판과 결함 없는 판에 돌림
+        env: { PYTHONIOENCODING: utf-8 }
+        run: python tools/v3_결함판.py charters sealed/v3_결함판 ${{ matrix.shard }} 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "rec-charters-${{ matrix.shard }}", path: "runs/", retention-days: 14, overwrite: true }
+
+  explore:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.prepare.outputs.boards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: sealed
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - name: AI 없이 끝까지 탐색(7,000동작, 씨앗 1 — 결함 없는 판도 같은 씨앗)
+        env: { PYTHONIOENCODING: utf-8 }
+        run: |
+          set +e
+          if [ "${{ matrix.board }}" = clean ]; then t=clean; else t="sealed/v3_결함판/묶음/${{ matrix.board }}/virtual-controller.html"; fi
+          timeout 130m python -m hunter.run --target "$t" --charters deep --budget 7000 --seed 1 --no-ai --run-id "T-탐색-${{ matrix.board }}"
+          echo $? > "runs/T-탐색-${{ matrix.board }}/exit_code"
+          gzip -9 "runs/T-탐색-${{ matrix.board }}/steps.jsonl"
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "rec-explore-${{ strategy.job-index }}", path: "runs/", retention-days: 14, overwrite: true }
+
+  grade:
+    needs: [prepare, charters, explore]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: sealed
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: runs, pattern: "rec-*", merge-multiple: true }
+      - name: 채점(정답은 이 단계에서만 읽음)
+        env: { PYTHONIOENCODING: utf-8 }
+        run: |
+          for f in runs/T-탐색-*/steps.jsonl.gz; do [ -f "$f" ] && gunzip "$f"; done
+          python tools/v3_결함판.py lock check
+          python tools/v3_결함판.py grade sealed/v3_결함판 _out | tee _out_합계.txt
+          mv _out_합계.txt _out/합계.txt
+          cp evaluation/v3_2단계_다시재기_지문.json _out/
+          echo "${GITHUB_SHA}" > _out/커밋.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-cards
+          retention-days: 90
+          path: |
+            _out/카드별.json
+            _out/합계.txt
+            _out/v3_2단계_다시재기_지문.json
+            _out/커밋.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: result-defects, path: _out/결함별.json, retention-days: 90 }

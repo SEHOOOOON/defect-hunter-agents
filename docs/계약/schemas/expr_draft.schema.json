@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "required": ["exprs"],
+  "properties": {
+    "exprs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule_id"],
+        "properties": {
+          "rule_id": {"type": "string"}, "when": {"type": "string"}, "targets": {"type": "string"},
+          "expect": {"type": "string"}, "value": {"type": "string"}, "cannot": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

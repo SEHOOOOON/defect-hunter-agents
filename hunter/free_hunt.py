@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROMPT = ROOT / "agents" / "free_hunter.md"
 SCHEMA_PATH = ROOT / "docs" / "계약" / "schemas" / "free_hunter.schema.json"
 SRS = ROOT / "docs" / "v2" / "02_PRODUCT_SRS_v2.md"
+ANSWERS = [("사람의 답 v1", "rules/답변.yaml"), ("사람의 답 v2", "rules/v2/답변.yaml")]
 CHUNK = 80000      # 한 번에 보내는 지도 크기(글자). 7,000동작 지도(약 34만 자)는 4~5번에 나눠 보냄
 MAX_REPRO = None   # 재현해 볼 의심 수 상한 없음(2026-12-13 사용자 '제한을 푸는 게 어때', D-146. 10은 리허설에서 이미 꽉 찼음). 재현은 AI를 부르지 않음
 REPRO_MARGIN_S = 15 * 60   # 대신 일 끝(DH_AI_STEP_END)까지 이만큼 안 남으면 남은 재현을 건너뜀 — 원장 쓰기·올리기 몫. 일 시간 상한을 넘기면 실행 전체를 잃음
@@ -77,14 +78,19 @@ class FreeHunter:
         self.reviewed_steps = 0
         self.schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
         from hunter import loop
-        self.base = ("## 요구사항 문서(SRS v2)\n\n" + SRS.read_text(encoding="utf-8") + "\n\n## 동작 목록\n\n" + loop.action_doc(True) + "\n")
+        # 사람의 답(요구사항 해석, v1·v2)도 줌(2026-12-19 D-177): 성적표에서 헛짚은 정상 12개 중 8개가 패널 조작이었고, 패널의
+        # '정상'(+1 뒤 −1이면 처음 값, 적용 전에는 장비가 안 바뀜 등)은 요구사항 문서가 아니라 사람의 답에 정해져 있음. 식 초안관은 이미 받음
+        self.base = ("## 요구사항 문서(SRS v2)\n\n" + SRS.read_text(encoding="utf-8") +
+                     "".join(f"\n\n## {t}(요구사항이 애매한 곳에 사람이 정한 해석)\n\n" + (ROOT / f).read_text(encoding="utf-8") for t, f in ANSWERS) +
+                     "\n\n## 동작 목록\n\n" + loop.action_doc(True) + "\n")
 
     def _records(self) -> dict:
         from hunter.replay_check import records
         return {r["id"]: r for r in records(self.ex.out_dir)}
 
-    def _input(self, chunk: list[dict], part: str, charter_req: str) -> str:
-        past = list(dict.fromkeys(x["question_key"] for x in self.kept))[-30:]   # 들어온 순서로 마지막 30개(예전엔 글자순, 2026-12-05 A9)
+    def _input(self, chunk: list[dict], part: str, charter_req: str, past_on: bool = True) -> str:
+        # past_on=False: 성적표처럼 호출끼리 독립이어야 할 때(앞 호출 의심이 뒤 호출의 비슷한 진짜를 덜 잡게 만듦, 2026-12-19 D-177)
+        past = list(dict.fromkeys(x["question_key"] for x in self.kept))[-30:] if past_on else []   # 들어온 순서로 마지막 30개(예전엔 글자순, 2026-12-05 A9)
         return (self.base + "\n## 지난 라운드에 낸 의심(되풀이하지 말 것)\n\n" + ("\n".join(f"- {q}" for q in past) or "- 없음") +
                 f"\n\n## 이번 요청\n\n- 지도 부분: {part}\n- 탐색 계획: {charter_req}\n\n## 화면 변화 지도\n\n```json\n" +
                 json.dumps(chunk, ensure_ascii=False, separators=(",", ":")) + "\n```\n")
