@@ -15,7 +15,7 @@ from pathlib import Path
 
 from playwright.sync_api import Browser
 
-from hunter import charters_v2, engine, oracle
+from hunter import charters_v2, engine, oracle, resume
 from hunter.vccs_v2 import ACTIONS_V2 as ACTIONS  # v1 동작 + v2 동작(판에 없는 동작은 실행 때 실행 오류로 걸러짐)
 
 BASELINE = Path(__file__).resolve().parents[1] / "docs" / "계약" / "조작요소_기준.json"
@@ -186,6 +186,7 @@ class Explorer:
     open_fail_streak: int = 0  # 판 열기 연속 실패 수(2026-11-29 검수)
     trace: list[dict] = field(default_factory=list)  # 차터마다 계획·실행·못 누름(피드백용, D-184). 설계관의 기본 입력에는 안 들어감
     on_step: object = None  # 눌린 단계마다 부를 함수(단계 기록, 여기까지 눌린 동작). 없으면 안 부름(D-184)
+    tape: object = None  # 끊긴 실행 이어 하기(hunter/resume.py). 없으면 예전과 같음
     stopped: str | None = None  # 탐색을 더 할 수 없어 멈춘 이유(원장에 남김, 분석 계획 v2 4절 '실패')
 
     def run_charters(self, charters: list[dict]) -> None:
@@ -236,7 +237,7 @@ class Explorer:
         if self.stopped:
             return {"state": None, "toasts": [], "ids": [], "steps": [], "complete": False}
         try:
-            v = engine.open_vccs(self.browser, self.target)
+            v = resume.Window(self.tape, lambda: engine.open_vccs(self.browser, self.target)) if self.tape else engine.open_vccs(self.browser, self.target)
         except Exception as e:  # noqa: BLE001 — 첫 화면부터 안 뜨는 판(2026-11-29): 멈추지 않고 단서로 남김
             self.hints[f"판을 열 수 없음: {type(e).__name__}: {str(e).splitlines()[0][:100]}"] += 1
             self.exec_errors.append({"step": None, "action": {"name": "(창 열기)"}, "error": str(e)[:200]})
@@ -278,6 +279,7 @@ class Explorer:
                     rec_out.pop("before", None)  # 바로 앞 단계의 state와 같아 기록 크기를 줄임
                 rec_out["charter_id"] = ch.get("charter_id")
                 f.write(json.dumps(rec_out, ensure_ascii=False) + "\n")
+                f.flush()   # 끊겨도 여기까지는 남게(이어 하기, 2026-12-24)
                 last = rec["state"]
                 toasts += [t["text"] for t in rec.get("toasts") or []]
                 if not rec["ok"]:

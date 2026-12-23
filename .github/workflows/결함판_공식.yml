@@ -33,6 +33,10 @@ on:
         description: "탐색을 새로 안 돌리고 이 실행의 탐색 기록으로 다시 채점(빈칸 = 새로 탐색)"
         type: string
         default: ""
+      resume_run:
+        description: "끊긴 실행 번호: 끝난 판은 그대로 쓰고, 끊긴 판은 이어 함(빈칸 = 처음부터)"
+        type: string
+        default: ""
       charters:
         description: "결함마다 정해진 동작 목록도 돌림(식이 잡나)"
         type: boolean
@@ -132,6 +136,10 @@ jobs:
       - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
       - if: ${{ inputs.ai }}
         run: npm install -g @anthropic-ai/claude-code@2.1.332
+      - if: ${{ inputs.resume_run != '' }}
+        continue-on-error: true   # 시작도 못 한 판은 기록이 없음 → 처음부터
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: runs, name: "rec-explore-${{ matrix.board }}", run-id: "${{ inputs.resume_run }}", github-token: "${{ github.token }}" }
       - name: 끝까지 탐색(7,000동작, 씨앗 1 — 결함 없는 판도 같은 씨앗)
         env:
           PYTHONIOENCODING: utf-8
@@ -141,6 +149,8 @@ jobs:
           set +e
           name="T-explore-${{ matrix.board }}"   # 실행 이름은 영문·숫자만 받음
           more=""; [ "${{ inputs.routes }}" = true ] && more="--routes"
+          if [ -f "runs/$name/ledger.json" ] && [ "$(cat "runs/$name/exit_code")" = 0 ]; then echo "이미 끝난 판이라 그대로 씀"; exit 0; fi
+          if [ -d "runs/$name" ]; then more="$more --resume"; echo "끊긴 곳부터 이어 함"; else echo "처음부터 함"; fi
           if [ "${{ inputs.ai }}" = true ]; then
             export CLAUDE_CODE_OAUTH_TOKEN="$(printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | tr -d '[:space:]')"
             case "$CLAUDE_CODE_OAUTH_TOKEN" in sk-ant-oat*) ;; *) echo "구독 토큰이 없거나 모양이 다름(API 키는 쓰지 않음)"; exit 1;; esac
@@ -152,6 +162,7 @@ jobs:
           rc=$?
           d="runs/$name"
           [ -f "$d/steps.jsonl" ] || { echo "탐색 기록이 없음(끝 코드 $rc) — 실패로 멈춤"; exit 1; }
+          rm -rf "$d".끊김*   # 옛 기록은 끊긴 실행 번호에 그대로 있음
           echo $rc > "$d/exit_code"
           gzip -9 "$d/steps.jsonl"
           exit 0

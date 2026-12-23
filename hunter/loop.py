@@ -163,6 +163,12 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
         rounds.append({"round": 1, "source": "목적지 계획관", "charters": 0, "actions": ex.n_actions - n0, **gres})
         if gres["failed"]:   # 탐색에 쓰는 호출의 실패는 실행 실패(분석 계획 v2 4절) → AI를 더 부르지 않음
             return calls, rounds, "목적지 계획관 호출 실패(이 실행은 실패로 셈 — AI를 더 부르지 않음)"
+    old = ex.tape.rest() if ex.tape else []   # AI 답이 저장되지 않은 끊긴 기록: 냈던 탐색 계획을 그대로 쓰고, 남은 예산만 AI가 새로 정함
+    if old:
+        n0 = ex.n_actions
+        ex.run_charters(old)
+        rounds.append({"round": 1, "source": "끊기기 전 기록", "charters": len(old), "actions": ex.n_actions - n0})
+        log(f"  끊기기 전 기록을 이어 씀: 탐색 계획 {len(old)}개 · 누르기 {ex.n_actions - n0}번")
     free_cap = int(patrol.SHARE["자유"] * budget) if goal else budget
     last_trace: list[dict] = []   # 바로 앞 탐색 설계관 라운드에서 실제로 돈 것
     no_new = 0

@@ -66,6 +66,7 @@ STOPPED_AT: str | None = None  # 멈춘 시각(UTC, 2026-12-06 부작용 점검:
 REMAINING_EST_S = 120 * 60     # 깨어난 뒤 남은 일에 드는 시간 어림(초). 반복 코드가 남은 동작 수로 고쳐 넣음(2026-12-06 보완)
 WAKE_MARGIN_S = 10 * 60        # 어림이 틀릴 때를 위한 여유
 WAITS: list[dict] = []         # 기다린 기록(원장 counts.ai_waits)
+TAPE = None                    # 끊긴 실행 이어 하기(hunter/resume.py): 있으면 답을 바로 저장하고, 저장된 답이 있으면 부르지 않고 씀
 CALL_LOG: Path | None = None   # 호출 기록을 한 줄씩 바로 붙일 파일(runs/<번호>/calls.jsonl). 원장은 끝에 한 번 쓰므로, 중간에 끊겨도
                                # 사용량 기록이 남게 함(2026-12-06 보완, AGENTS 3절)
 
@@ -180,7 +181,8 @@ def build_args(system_prompt: str, schema: dict, model: str, max_turns: int, eff
 def call(role: str, system_prompt_path: Path, user_input: str, schema: dict,
          model: str = DEFAULT_MODEL, max_turns: int = 2, timeout_s: int = 600) -> tuple[dict | None, dict]:
     """에이전트를 한 번 부릅니다(아래 _call). 호출 기록은 CALL_LOG가 있으면 바로 한 줄씩 붙입니다."""
-    so, log = _call(role, system_prompt_path, user_input, schema, model, max_turns, timeout_s)
+    real = lambda: _call(role, system_prompt_path, user_input, schema, model, max_turns, timeout_s)  # noqa: E731
+    so, log = TAPE.call(role, user_input, real) if TAPE is not None else real()
     if CALL_LOG is not None:
         try:
             with open(CALL_LOG, "a", encoding="utf-8") as f:

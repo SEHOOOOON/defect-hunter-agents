@@ -23,7 +23,7 @@ import jsonschema
 from playwright.sync_api import sync_playwright
 
 from hunter import charters as charter_lib
-from hunter import claude_runner, engine, issues, loop, patrol, oracle, repro
+from hunter import claude_runner, engine, issues, loop, patrol, oracle, repro, resume
 from hunter.explore import Explorer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,6 +153,7 @@ def main(argv=None) -> int:
     ap.add_argument("--goal", action="store_true", help="균형 순찰 '목적지'(ai, D-184): 한 번도 못 간 카드 상황에만 AI를 부름. 기본 꺼짐")
     ap.add_argument("--routes", action="store_true", help="저장한 길(rules/v2/닿는_길.json, 약 470동작)을 공통 앞부분 뒤에 더함(코드만, 12-23). 다른 동작을 빼지 않게 예산도 그만큼 늘림. deep과 ai에 똑같이 씀. 기본 꺼짐")
     ap.add_argument("--run-id", help="실행 번호를 직접 정함(클라우드: 일마다 따로 도는 기계라 R001이 겹치므로 일 이름을 씀, 2026-11-29)")
+    ap.add_argument("--resume", action="store_true", help="끊긴 실행을 이어 함(--run-id로 고름). 옛 기록은 <번호>.끊김N 폴더로 옮겨 남김(2026-12-24)")
     a = ap.parse_args(argv)
     if a.run_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}", a.run_id):
         sys.exit("--run-id는 영문·숫자·_·-만(40자 이하)")
@@ -168,10 +169,21 @@ def main(argv=None) -> int:
     tname = a.target if a.target in TARGETS else (rel(target) if target.is_relative_to(ROOT) else
                                                    "../" + target.relative_to(ROOT.parent).as_posix() if target.is_relative_to(ROOT.parent)
                                                    else target.name)
+    old = None
     if a.run_id:
         run_id = a.run_id
         out = ROOT / "runs" / run_id
+        if a.resume:
+            if not any((out / n).exists() for n in ("steps.jsonl", "steps.jsonl.gz")):
+                sys.exit(f"--resume: runs/{run_id}에 이어 할 기록이 없음")
+            was = json.loads((out / "실행_조건.json").read_text(encoding="utf-8"))["판"] if (out / "실행_조건.json").exists() else None
+            if was and was != sha(target):
+                sys.exit("--resume: 끊긴 실행과 다른 판이라 이어 할 수 없음")
+            old = next(p for p in (out.with_name(f"{run_id}.끊김{n}") for n in range(1, 100)) if not p.exists())
+            out.rename(old)
         out.mkdir(parents=True)  # 같은 번호가 이미 있으면 멈춤(기록을 덮어쓰지 않음)
+    elif a.resume:
+        sys.exit("--resume에는 --run-id가 필요함")
     else:  # 2026-11-29: 실행기 여러 개가 같은 순간 같은 번호를 고르면 하나가 멈췄음 → 폴더를 만드는 데 성공한 번호를 씀
         while True:
             run_id = next_run_id()
@@ -215,7 +227,11 @@ def main(argv=None) -> int:
         env = {"판": f"{tname} (SHA-256 {sha(target)[:16]})",
                "브라우저": f"Chromium {browser.version}", "Playwright": metadata.version("playwright"),
                "Python": platform.python_version(), "창 크기": "1440×900", "외부 글꼴": "차단(빈 응답)"}
-        ex = Explorer(browser, target, rules, run_id, out, budget, holds)
+        (out / "실행_조건.json").write_text(json.dumps({"판": sha(target), "방식": a.charters, "씨앗": a.seed, "예산": budget}, ensure_ascii=False) + "\n", encoding="utf-8")
+        tape = claude_runner.TAPE = resume.Tape(out, old)
+        ex = Explorer(browser, target, rules, run_id, out, budget, holds, tape=tape)
+        if old:
+            log(f"  끊긴 실행을 이어 함: 저장된 누르기 {tape.kept['steps']}번 · AI 답 {tape.kept['answers']}개를 되감은 뒤 이어 누름")
         balanced = {k: True for k in ("wide", "feedback", "goal") if getattr(a, k)}   # 켠 균형 순찰 스위치(D-184)
         reach = None
         if balanced:
@@ -322,7 +338,7 @@ def main(argv=None) -> int:
                                                                      "rules/알려진_결함.yaml", "docs/v2/02_PRODUCT_SRS_v2.md",
                                                                      "docs/계약/01_동작목록.md", "docs/계약/01_동작목록_v2.md", *(["rules/v2/닿는_길.json"] if a.routes else []))
                                           if (ROOT / p).exists()},
-                   "charters": a.charters, "seed": a.seed, "charter_count": len(ex.charters_done), **({"balanced_patrol": balanced} if balanced else {}), **({"quick": True} if a.quick else {}), **({"routes": len(routes)} if routes else {}),
+                   "charters": a.charters, "seed": a.seed, "charter_count": len(ex.charters_done), **({"balanced_patrol": balanced} if balanced else {}), **({"quick": True} if a.quick else {}), **({"resumed": {**tape.kept, "input_differs": tape.differs}} if old else {}), **({"routes": len(routes)} if routes else {}),
                    "cause_analyst": use_cause},  # 원인 분석관을 불렀는지(D-75: 본 평가는 두 방식 모두 끔)
         "env": {**env, "Claude Code": claude_runner.cli_version() if calls else "(호출 없음)"},
         "budget": {"actions": budget, "rounds": a.rounds if a.charters == "ai" else 1, "max_confirm": a.max_confirm},
