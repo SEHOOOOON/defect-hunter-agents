@@ -46,7 +46,7 @@ def describe(step: dict) -> str:
         "setup_error": lambda: f"(시험 도구) 장비 {a.get('dev_id')}번에 오류 {a.get('code')}를 넣는다",
         "setup_clear_error": lambda: f"(시험 도구) 장비 {a.get('dev_id')}번의 오류를 해제한다",
         "setup_gateway": lambda: f"(시험 도구) 게이트웨이를 {'복구' if a.get('online') else '끊는다'}",
-        "setup_role": lambda: f"(시험 도구) 권한을 {a.get('role')}로 바꾼다",
+        "setup_role": lambda: f"(시험 도구) 권한을 {'관리자로' if a.get('role') == 'ADMIN' else '보기 전용으로'} 바꾼다",
         **V2_DESCRIBE(a),
     }.get(n, lambda: f"{n} {a}")()
 
@@ -86,7 +86,7 @@ def _target_text(t: str, ids) -> str:
 
 def V2_DESCRIBE(a: dict) -> dict:
     """v2 동작의 쉬운 문장(2026-12-02, 이슈 확인표를 혼자 보고 판정할 수 있게)."""
-    st = {"run": "운전", "stop": "정지", "off": "통신 불가", "err": "에러"}
+    st = {"run": "운전 중", "stop": "정지", "off": "통신 불가", "err": "에러", "locked": "잠김", "busy": "처리 중", "noresp": "응답 없음"}   # 화면의 이름
     who = (f" (권한 {a.get('role')})" if a.get("role") else "")
     return {
         "apply_nowait": lambda: "'적용' 버튼을 누르고 처리가 끝나기 전에 다음 동작을 한다",
@@ -95,7 +95,7 @@ def V2_DESCRIBE(a: dict) -> dict:
         "pick_state": lambda: f"현황판에서 {_target_text(a.get('key', ''), [])}의 '{st.get(a.get('state'), a.get('state'))}' 칸을 눌러 장비를 고른다",
         "quick_power": lambda: f"현황판에서 {_target_text(a.get('key', ''), [])}의 장비를 바로 {'켠다' if a.get('on') else '끈다'}",
         "building_off": lambda: "현황판에서 '건물 전체 끄기'를 두 번 눌러 확인한다",
-        "state_filter": lambda: f"상태 필터를 '{a.get('value') or '전체'}'로 고른다",
+        "state_filter": lambda: f"상태 필터를 '{st.get(a.get('value'), a.get('value')) or '전체'}'로 고른다",
         "schedule_create": lambda: (f"'{a.get('name')}' 예약을 만든다: {'·'.join(DAYS[d] for d in a.get('days') or [])}요일 {a.get('time_')}, "
                                     f"대상 {_target_text(a.get('target', ''), a.get('dev_ids'))}, {set_text(a.get('set_'))}"),
         "schedule_toggle": lambda: f"예약 {a.get('no')}번을 켜거나 끈다",

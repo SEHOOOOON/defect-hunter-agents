@@ -45,5 +45,5 @@ def test_보고서에_따로_나오고_옛_기록은_그대로(tmp_path):
     (tmp_path / "검사식.json").write_text(json.dumps({"검사식 수": 1, "계산 오류": {}, "어긋난 규칙": [
         {"규칙": "R-X", "요구사항": "<b>", "이래야 함": "꺼짐", "본 값": "켜짐", "횟수": 3, "단계": "E-1", "절차": ["누른다"], "다시 해 보기": "2/2"}]}), encoding="utf-8")
     html = report_run.render(tmp_path)
-    assert "검사식이 본 어긋남" in html and "1. 누른다" in html and "&lt;b&gt;" in html
+    assert "검사식이 본 어긋남" in html and "누른다 ← 이때 보입니다" in html and "&lt;b&gt;" in html
     assert "꺼짐" in html and "켜짐" in html and "검사식이 본 어긋남 1가지" in html

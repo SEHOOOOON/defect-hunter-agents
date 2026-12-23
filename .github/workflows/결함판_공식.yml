@@ -24,6 +24,10 @@ on:
         description: "결함 없는 판 탐색을 다시 안 돌리고 가져올 앞선 실행 번호(빈칸 = 안 가져옴)"
         type: string
         default: ""
+      explore_run:
+        description: "탐색을 새로 안 돌리고 이 실행의 탐색 기록으로 다시 채점(빈칸 = 새로 탐색)"
+        type: string
+        default: ""
       charters:
         description: "결함마다 정해진 동작 목록도 돌림(식이 잡나)"
         type: boolean
@@ -96,6 +100,7 @@ jobs:
 
   explore:
     needs: prepare
+    if: ${{ inputs.explore_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     strategy:
@@ -149,8 +154,39 @@ jobs:
         if: always()
         with: { name: "rec-explore-${{ matrix.board }}", path: "runs/", retention-days: 14, overwrite: true }
 
+  match:   # 신고마다 결함 없는 판과 결함 하나짜리 판에서 다시 해 봄(AI 안 씀) → 코드가 찾은 것과 AI가 직접 찾은 것을 가름
+    needs: [prepare, explore]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.prepare.outputs.boards) }}
+        exclude: [{ board: clean }]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: sealed
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: runs, name: "rec-explore-${{ matrix.board }}", run-id: "${{ inputs.explore_run || github.run_id }}", github-token: "${{ github.token }}" }
+      - name: 신고를 결함에 맞춤(로그에는 수만)
+        env: { PYTHONIOENCODING: utf-8, P3_WORKERS: "4" }
+        run: |
+          python tools/v3_결함판.py match sealed/v3_결함판 "${{ matrix.board }}"
+          mkdir -p "fit/T-explore-${{ matrix.board }}" && cp "runs/T-explore-${{ matrix.board }}/맞춤.json" "fit/T-explore-${{ matrix.board }}/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "rec-match-${{ matrix.board }}", path: "fit/", retention-days: 14, overwrite: true }
+
   grade:
-    needs: [prepare, charters, explore]
+    needs: [prepare, charters, explore, match]
     if: always() && needs.prepare.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -167,6 +203,9 @@ jobs:
       - run: pip install -r requirements.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: runs, pattern: "rec-*", merge-multiple: true }
+      - if: ${{ inputs.explore_run != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: runs, pattern: "rec-explore-*", merge-multiple: true, run-id: "${{ inputs.explore_run }}", github-token: "${{ github.token }}" }
       - if: ${{ inputs.clean_run != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: runs, name: rec-explore-clean, run-id: "${{ inputs.clean_run }}", github-token: "${{ github.token }}" }
