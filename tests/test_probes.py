@@ -112,7 +112,8 @@ def test_무작위_걷기가_예산_안에서_돌고_고친_판에서_후보_없
             n = ex.run_walks(random.Random(0), walk_len=25)
             b.close()
         assert ex.n_actions == 60 and n >= 3
-        assert not ex.candidates
+        # 옛 화면(v1 고친 판)은 화씨 ±1을 소수 °C로 저장해 새 기준(D-180-결정4)에는 어긋남 — 이 규칙만 뺌
+        assert not [k for k in ex.candidates if k[0] != "R-TEMP-002-4"]
         assert sum(ex.walk_seen.values()) == 60
     finally:
         shutil.rmtree(out, ignore_errors=True)
