@@ -1,0 +1,1653 @@
+{
+ "어디서": {
+  "AI 없는 기록": [
+   "runs/K-clean-1",
+   "runs/V2FULL-20261205a",
+   "runs/V2FULL-20261205s2",
+   "runs/V2FULL-20261205s3"
+  ],
+  "그 밖": [
+   "runs/A-clean-1",
+   "runs/R1212-A-clean-1"
+  ]
+ },
+ "못 옮긴 카드": [
+  "R-BATCH-002-2",
+  "R-API-004-7"
+ ],
+ "길": [
+  {
+   "카드": [
+    "R-CMD-002-7"
+   ],
+   "동작들": [
+    {
+     "name": "select_card",
+     "args": {
+      "dev_id": 5
+     }
+    },
+    {
+     "name": "set_power",
+     "args": {
+      "on": true
+     }
+    },
+    {
+     "name": "apply_nowait"
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "PATCH",
+      "path": "/api/devices/5",
+      "body": {
+       "mode": "HEAT"
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-API-004-6"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "GET",
+      "path": "/api/devices?unit=K",
+      "body": null,
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-LOCAL-004-4"
+   ],
+   "동작들": [
+    {
+     "name": "reboot",
+     "args": {
+      "dev_id": 3
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "PATCH",
+      "path": "/api/devices/3",
+      "body": {
+       "setTemp": 22
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-ERROR-001-V2-1"
+   ],
+   "동작들": [
+    {
+     "name": "setup_error",
+     "args": {
+      "dev_id": 6,
+      "code": "CH05"
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "PATCH",
+      "path": "/api/devices/6",
+      "body": {
+       "mode": "HEAT"
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-LOCK-001-V2-2"
+   ],
+   "동작들": [
+    {
+     "name": "select_card",
+     "args": {
+      "dev_id": 7
+     }
+    },
+    {
+     "name": "set_lock",
+     "args": {
+      "on": true
+     }
+    },
+    {
+     "name": "apply"
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "PATCH",
+      "path": "/api/devices/7",
+      "body": {
+       "status": "STOP",
+       "mode": "COOL"
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-TEMP-001-V2-1",
+    "R-TEMP-001-V2-API"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "PATCH",
+      "path": "/api/devices/1",
+      "body": {
+       "setTemp": "24"
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-003-4",
+    "R-GRP-003-3"
+   ],
+   "동작들": [
+    {
+     "name": "group_create",
+     "args": {
+      "name": "동관",
+      "dev_ids": [
+       2,
+       3
+      ]
+     }
+    },
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "동켜기",
+      "days": [
+       1
+      ],
+      "time_": "08:10",
+      "target": "G:동관",
+      "set_": {
+       "status": "OPERATION"
+      },
+      "dev_ids": []
+     }
+    },
+    {
+     "name": "schedule_toggle",
+     "args": {
+      "no": 1
+     }
+    },
+    {
+     "name": "group_delete",
+     "args": {
+      "name": "동관"
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-004-3",
+    "R-SCH-004-6"
+   ],
+   "동작들": [
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "끊김",
+      "days": [
+       1
+      ],
+      "time_": "08:02",
+      "target": "ALL",
+      "set_": {
+       "fanSpeed": "HIGH"
+      },
+      "dev_ids": []
+     }
+    },
+    {
+     "name": "setup_gateway",
+     "args": {
+      "online": false
+     }
+    },
+    {
+     "name": "clock_advance",
+     "args": {
+      "minutes": 5
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-005-2"
+   ],
+   "동작들": [
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "밤",
+      "days": [
+       1
+      ],
+      "time_": "00:00",
+      "target": "ALL",
+      "set_": {
+       "status": "STOP"
+      },
+      "dev_ids": []
+     }
+    },
+    {
+     "name": "clock_set",
+     "args": {
+      "day": 0,
+      "time_": "23:55"
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-010-1"
+   ],
+   "동작들": [
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "밤",
+      "days": [
+       1
+      ],
+      "time_": "00:00",
+      "target": "ALL",
+      "set_": {
+       "status": "STOP"
+      },
+      "dev_ids": []
+     }
+    },
+    {
+     "name": "clock_set",
+     "args": {
+      "day": 0,
+      "time_": "23:55"
+     }
+    },
+    {
+     "name": "clock_advance",
+     "args": {
+      "minutes": 10
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-011-1",
+    "R-SCH-011-2"
+   ],
+   "동작들": [
+    {
+     "name": "clock_set",
+     "args": {
+      "day": 1,
+      "time_": "07:55"
+     }
+    },
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "예약",
+      "days": [
+       1
+      ],
+      "time_": "08:00",
+      "target": "ALL",
+      "set_": {
+       "mode": "HEAT",
+       "fanSpeed": "AUTO",
+       "locked": true
+      },
+      "dev_ids": []
+     }
+    },
+    {
+     "name": "clock_advance",
+     "args": {
+      "minutes": 10
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-LOCAL-002-2"
+   ],
+   "동작들": [
+    {
+     "name": "setup_error",
+     "args": {
+      "dev_id": 16,
+      "code": "CH21"
+     }
+    },
+    {
+     "name": "local_power",
+     "args": {
+      "dev_id": 16,
+      "on": true
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-API-004-3"
+   ],
+   "동작들": [
+    {
+     "name": "group_create",
+     "args": {
+      "name": "로비",
+      "dev_ids": [
+       11,
+       6
+      ]
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "GET",
+      "path": "/api/devices?group=로비",
+      "body": null,
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-MODE-002-3"
+   ],
+   "동작들": [
+    {
+     "name": "temp_down"
+    },
+    {
+     "name": "set_mode",
+     "args": {
+      "mode": "DRY"
+     }
+    },
+    {
+     "name": "apply"
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-004-2"
+   ],
+   "동작들": [
+    {
+     "name": "clock_set",
+     "args": {
+      "day": 1,
+      "time_": "07:55"
+     }
+    },
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "예약",
+      "days": [
+       1
+      ],
+      "time_": "08:00",
+      "target": "ALL",
+      "set_": {
+       "status": "STOP"
+      },
+      "dev_ids": []
+     }
+    },
+    {
+     "name": "setup_error",
+     "args": {
+      "dev_id": 11,
+      "code": "CH21"
+     }
+    },
+    {
+     "name": "clock_advance",
+     "args": {
+      "minutes": 10
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-CMD-005-1",
+    "R-CMD-005-2"
+   ],
+   "동작들": [
+    {
+     "name": "select_card",
+     "args": {
+      "dev_id": 2
+     }
+    },
+    {
+     "name": "set_fan",
+     "args": {
+      "fan": "HIGH"
+     }
+    },
+    {
+     "name": "apply_nowait"
+    },
+    {
+     "name": "setup_error",
+     "args": {
+      "dev_id": 2,
+      "code": "CH05"
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-007-2",
+    "R-SCH-007-1"
+   ],
+   "동작들": [
+    {
+     "name": "group_create",
+     "args": {
+      "name": "회의실",
+      "dev_ids": [
+       9,
+       3
+      ]
+     }
+    },
+    {
+     "name": "clock_set",
+     "args": {
+      "day": 1,
+      "time_": "07:55"
+     }
+    },
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "예약",
+      "days": [
+       1
+      ],
+      "time_": "08:00",
+      "target": "G:회의실",
+      "set_": {
+       "mode": "FAN",
+       "setTemp": 30
+      },
+      "dev_ids": []
+     }
+    },
+    {
+     "name": "clock_advance",
+     "args": {
+      "minutes": 10
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-PERSIST-001-V2-CMD"
+   ],
+   "동작들": [
+    {
+     "name": "set_power",
+     "args": {
+      "on": true
+     }
+    },
+    {
+     "name": "apply_nowait"
+    },
+    {
+     "name": "refresh"
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-BATCH-001-V2-1"
+   ],
+   "동작들": [
+    {
+     "name": "set_fail",
+     "args": {
+      "dev_id": 3,
+      "on": true
+     }
+    },
+    {
+     "name": "pick_state",
+     "args": {
+      "key": "ALL",
+      "state": "stop"
+     }
+    },
+    {
+     "name": "apply"
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-001-3"
+   ],
+   "동작들": [
+    {
+     "name": "group_create",
+     "args": {
+      "name": "서쪽",
+      "dev_ids": [
+       10,
+       11,
+       12
+      ]
+     }
+    },
+    {
+     "name": "group_create",
+     "args": {
+      "name": "겹침",
+      "dev_ids": [
+       12,
+       15
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-CMD-004-2"
+   ],
+   "동작들": [
+    {
+     "name": "set_fail",
+     "args": {
+      "dev_id": 5,
+      "on": true
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/commands",
+      "body": {
+       "deviceIds": [
+        2,
+        5
+       ],
+       "set": {
+        "fanSpeed": "HIGH"
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "set_fail",
+     "args": {
+      "dev_id": 5,
+      "on": false
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-LOCK-001-2"
+   ],
+   "동작들": [
+    {
+     "name": "select_card",
+     "args": {
+      "dev_id": 12
+     }
+    },
+    {
+     "name": "set_lock",
+     "args": {
+      "on": true
+     }
+    },
+    {
+     "name": "apply"
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/commands",
+      "body": {
+       "deviceIds": [
+        12,
+        3
+       ],
+       "set": {
+        "status": "STOP",
+        "locked": false,
+        "fanSpeed": "AUTO"
+       }
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SELECT-001-4"
+   ],
+   "동작들": [
+    {
+     "name": "toggle_multi"
+    },
+    {
+     "name": "select_card",
+     "args": {
+      "dev_id": 4
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-001-4"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/groups",
+      "body": {
+       "name": " API그룹 ",
+       "deviceIds": [
+        4
+       ]
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/groups",
+      "body": {
+       "name": "겹침",
+       "deviceIds": [
+        3,
+        4
+       ]
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-002-5"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/groups",
+      "body": {
+       "name": "API그룹",
+       "deviceIds": [
+        1,
+        2,
+        3
+       ]
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/groups",
+      "body": {
+       "name": " API그룹 ",
+       "deviceIds": [
+        4
+       ]
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-006-4"
+   ],
+   "동작들": [
+    {
+     "name": "set_power",
+     "args": {
+      "on": true
+     }
+    },
+    {
+     "name": "apply_nowait"
+    },
+    {
+     "name": "building_off"
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-003-1"
+   ],
+   "동작들": [
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "첫째",
+      "days": [
+       1
+      ],
+      "time_": "08:05",
+      "target": "DEV",
+      "set_": {
+       "mode": "HEAT"
+      },
+      "dev_ids": [
+       2
+      ]
+     }
+    },
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "둘째",
+      "days": [
+       1
+      ],
+      "time_": "08:05",
+      "target": "DEV",
+      "set_": {
+       "mode": "DRY"
+      },
+      "dev_ids": [
+       2
+      ]
+     }
+    },
+    {
+     "name": "clock_advance",
+     "args": {
+      "minutes": 10
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-API-002-2"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "GET",
+      "path": "/api/devices/99",
+      "body": null,
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-ERROR-002-1"
+   ],
+   "동작들": [
+    {
+     "name": "setup_error",
+     "args": {
+      "dev_id": 12,
+      "code": "CH05"
+     }
+    },
+    {
+     "name": "setup_clear_error",
+     "args": {
+      "dev_id": 12
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-CMD-002-6"
+   ],
+   "동작들": [
+    {
+     "name": "set_mode",
+     "args": {
+      "mode": "FAN"
+     }
+    },
+    {
+     "name": "apply_nowait"
+    },
+    {
+     "name": "apply"
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-004-4",
+    "R-LOCK-001-V2-1",
+    "R-SCH-004-5"
+   ],
+   "동작들": [
+    {
+     "name": "select_card",
+     "args": {
+      "dev_id": 3
+     }
+    },
+    {
+     "name": "set_lock",
+     "args": {
+      "on": true
+     }
+    },
+    {
+     "name": "apply"
+    },
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "해제풍량",
+      "days": [
+       1
+      ],
+      "time_": "08:05",
+      "target": "DEV",
+      "set_": {
+       "fanSpeed": "HIGH",
+       "locked": false
+      },
+      "dev_ids": [
+       3
+      ]
+     }
+    },
+    {
+     "name": "clock_advance",
+     "args": {
+      "minutes": 5
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-API-003-2"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/commands",
+      "body": {
+       "deviceIds": [
+        3,
+        4
+       ],
+       "set": {
+        "mode": "HEAT"
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "GET",
+      "path": "/api/commands/CMD-0001",
+      "body": null,
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-006-9"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/commands",
+      "body": {
+       "target": "ALL",
+       "set": {
+        "status": "STOP"
+       },
+       "emergency": true
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-006-7"
+   ],
+   "동작들": [
+    {
+     "name": "setup_role",
+     "args": {
+      "role": "VIEWER"
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/commands",
+      "body": {
+       "target": "ALL",
+       "set": {
+        "status": "STOP"
+       },
+       "emergency": true
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-006-8"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/commands",
+      "body": {
+       "target": "ALL",
+       "set": {
+        "status": "OPERATION"
+       },
+       "emergency": true
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-API-002-4"
+   ],
+   "동작들": [
+    {
+     "name": "reboot",
+     "args": {
+      "dev_id": 8
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/commands",
+      "body": {
+       "deviceIds": [
+        8,
+        12
+       ],
+       "set": {
+        "fanSpeed": "LOW"
+       }
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-API-002-5"
+   ],
+   "동작들": [
+    {
+     "name": "select_card",
+     "args": {
+      "dev_id": 3
+     }
+    },
+    {
+     "name": "set_power",
+     "args": {
+      "on": true
+     }
+    },
+    {
+     "name": "apply_nowait"
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/commands",
+      "body": {
+       "deviceIds": [
+        3
+       ],
+       "set": {
+        "fanSpeed": "HIGH"
+       }
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-CMD-006-3"
+   ],
+   "동작들": [
+    {
+     "name": "set_fail",
+     "args": {
+      "dev_id": 8,
+      "on": true
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/commands",
+      "body": {
+       "target": "ALL",
+       "set": {
+        "fanSpeed": "HIGH"
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "GET",
+      "path": "/api/commands/CMD-0001",
+      "body": null,
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-002-4"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/groups",
+      "body": {
+       "name": "A",
+       "deviceIds": [
+        1,
+        99
+       ]
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-002-2"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "소수",
+       "days": [
+        3
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24.5
+       }
+      },
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-GRP-003-2"
+   ],
+   "동작들": [
+    {
+     "name": "group_create",
+     "args": {
+      "name": "서관",
+      "dev_ids": [
+       1,
+       2,
+       3
+      ]
+     }
+    },
+    {
+     "name": "schedule_create",
+     "args": {
+      "name": "서관예약",
+      "days": [
+       1
+      ],
+      "time_": "08:05",
+      "target": "G:서관",
+      "set_": {
+       "fanSpeed": "MED"
+      },
+      "dev_ids": []
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "DELETE",
+      "path": "/api/groups/서관",
+      "body": null,
+      "role": null
+     }
+    }
+   ]
+  },
+  {
+   "카드": [
+    "R-SCH-005-4"
+   ],
+   "동작들": [
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약1",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약2",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약3",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약4",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약5",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약6",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약7",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약8",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약9",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약10",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약11",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약12",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약13",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약14",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약15",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약16",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약17",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약18",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약19",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약20",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    },
+    {
+     "name": "api",
+     "args": {
+      "method": "POST",
+      "path": "/api/schedules",
+      "body": {
+       "name": "예약21",
+       "days": [
+        1
+       ],
+       "time": "09:00",
+       "target": "ALL",
+       "set": {
+        "setTemp": 24
+       }
+      },
+      "role": null
+     }
+    }
+   ],
+   "어디서": "카드 글로 씀"
+  }
+ ]
+}

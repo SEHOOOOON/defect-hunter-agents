@@ -184,6 +184,8 @@ class Explorer:
     relations: list[dict] = field(default_factory=list)  # 관계 가설 결과(기준 밖 의심, D-41)
     walk_seen: Counter = field(default_factory=Counter)  # 무작위 길게 누르기에서 해 본 (상태 요약, 동작) 수(D-51)
     open_fail_streak: int = 0  # 판 열기 연속 실패 수(2026-11-29 검수)
+    trace: list[dict] = field(default_factory=list)  # 차터마다 계획·실행·못 누름(피드백용, D-184). 설계관의 기본 입력에는 안 들어감
+    on_step: object = None  # 눌린 단계마다 부를 함수(단계 기록, 여기까지 눌린 동작). 없으면 안 부름(D-184)
     stopped: str | None = None  # 탐색을 더 할 수 없어 멈춘 이유(원장에 남김, 분석 계획 v2 4절 '실패')
 
     def run_charters(self, charters: list[dict]) -> None:
@@ -193,14 +195,17 @@ class Explorer:
                     break
                 steps, dropped = validate_charter(ch)
                 self.dropped += [f"{ch.get('charter_id')}: {d}" for d in dropped]
+                n = len(self.trace)
                 self._one(ch, steps, f)
+                for t in self.trace[n:]:   # 창을 못 열었으면 비어 있음
+                    t["버림"] = dropped
 
-    def run_walks(self, rnd, walk_len: int = 40) -> int:
-        """남은 예산을 '상태를 보며 무작위로 길게 누르기'에 씁니다(D-51, 'AI 없이'의 나머지 예산). 걷기 수를 돌려줌."""
+    def run_walks(self, rnd, walk_len: int = 40, until: int | None = None) -> int:
+        """until이 있으면 누른 수가 거기에 이를 때까지만. 남은 예산을 '상태를 보며 무작위로 길게 누르기'에 씁니다(D-51, 'AI 없이'의 나머지 예산). 걷기 수를 돌려줌."""
         from hunter import probes
-        n = 0
+        n, end = 0, min(self.budget, until if until is not None else self.budget)
         with open(self.out_dir / "steps.jsonl", "a", encoding="utf-8") as f:
-            while self.n_actions < self.budget and not self.stopped:
+            while self.n_actions < end and not self.stopped:
                 n += 1
 
                 def chooser(state):
@@ -208,8 +213,22 @@ class Explorer:
                     self.walk_seen[(probes.state_sig(state), s["name"])] += 1
                     return s
                 self._one({"charter_id": f"CH-W{n:04d}", "goal": "상태를 보며 무작위로 길게 누르기"}, [], f, chooser=chooser,
-                          max_steps=walk_len)
+                          max_steps=min(walk_len, end - self.n_actions))
         return n
+
+    def run_on(self, ch: dict, steps: list[dict], rnd, more: int) -> None:
+        """정한 순서를 다 누른 뒤 같은 창에서 more번 더 '상태를 보며 무작위로' 이어 누름(D-184 '가서 더 해 보기')."""
+        from hunter import probes
+        todo = iter(steps)
+
+        def chooser(state):
+            s = next(todo, None)
+            if s is None:
+                s = probes.walk_step(state, rnd, self.walk_seen, probes.state_sig)
+                self.walk_seen[(probes.state_sig(state), s["name"])] += 1
+            return s
+        with open(self.out_dir / "steps.jsonl", "a", encoding="utf-8") as f:
+            self._one(ch, [], f, chooser=chooser, max_steps=len(steps) + more)
 
     def _one(self, ch: dict, steps: list[dict], f, chooser=None, max_steps: int = 0) -> dict:
         """차터 하나를 새 창에서 실행합니다. 끝 상태·안내·단계 ID·실행 오류 여부를 돌려줍니다(관계 가설 비교용).
@@ -232,7 +251,7 @@ class Explorer:
         if not self.inventory:
             self.inventory = v.page.evaluate(INVENTORY_JS)
         ctx = engine.new_ctx(self.target)
-        done, ids, prev = [], [], set()
+        done, ids, prev, missed = [], [], set(), []
         # 결함 후보·의미 관찰에 붙이는 절차는 실제로 눌린 동작만(2026-12-05 전체 점검 A1): 눌러지지 않은 동작(실행 오류)은 화면을 바꾸지
         # 않았는데, 절차에 남으면 다시 해 보기가 그 동작에서 멈춰 후보가 '실행 오류(버림)'으로 통째로 버려졌음(원본 판 실행에서 9개,
         # 빼고 다시 돌리니 9개 모두 2번 중 2번 재현). 규칙 밖 탐색관 쪽(loop._charter_prefixes)은 이미 이렇게 함
@@ -264,9 +283,15 @@ class Explorer:
                 if not rec["ok"]:
                     had_error = True
                     self.exec_errors.append({"step": sid, "action": s, "error": rec["error"]})
+                    missed.append({"동작": s, "까닭": str(rec["error"]).splitlines()[0][:160] if rec["error"] else "눌리지 않음"})
                     continue
                 ok_steps.append(s)
                 ok_ids.append(sid)
+                if self.on_step is not None:
+                    try:
+                        self.on_step(rec, ok_steps)
+                    except Exception as e:  # noqa: BLE001 — 세는 코드가 멈춰도 탐색은 계속(단서로 남김)
+                        self.hints[f"도달 세기 오류(단서): {type(e).__name__}: {str(e)[:80]}"] += 1
                 for c in cells_of(rec):
                     new_cells += self.cells[c] == 0
                     self.cells[c] += 1
@@ -308,6 +333,7 @@ class Explorer:
             v.close()
         self.charters_done.append({"charter_id": ch.get("charter_id"), "actions": len(done), "new_cells": new_cells,
                                    "goal": ch.get("goal", "")})
+        self.trace.append({"차터": ch.get("charter_id"), "계획": steps or list(done), "실행": list(ok_steps), "못 누름": missed, "버림": []})
         return {"state": last, "toasts": toasts, "ids": ids, "steps": done,
                 "complete": len(done) == len(steps) and not had_error}
 

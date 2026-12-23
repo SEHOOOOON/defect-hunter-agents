@@ -466,9 +466,9 @@
     fields:
     - setTemp
     when: unit == F에서 온도 ±1
-    expect: 화면은 1°F씩 바뀌고 내부는 그 값을 섭씨로 환산해 저장(소수 허용)
+    expect: 1°F 옮긴 값에 가장 가까운 정수 °C로 저장. 지금과 같은 정수면 같은 쪽으로 1°C 더 감(화면은 1~2°F 바뀜). 범위 밖이면 그대로
   check: code
-  note: Q2
+  note: D-180-결정4 ①(12-20 사용자 결정, 장비는 정수 °C만 받음)이 v3부터 옛 답 Q2(소수 허용)를 대신함
   layer: 2층
   approval: 승인
 - id: R-FAN-001-1

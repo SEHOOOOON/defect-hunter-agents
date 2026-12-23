@@ -41,9 +41,17 @@ READ_V1 = """() => {
           const v = window.__vccs;
           const txt = (id) => { const e = document.getElementById(id); return e ? e.innerText.trim() : null; };
           const cards = {}, card_cls = {};
+          // 거르기로 숨긴 카드(display:none)의 innerText는 CSS로 가린 글('🔒 잠금'·'통신불가')까지 돌려줌 → 가린 요소를 빼고
+          // 카드가 보였다면 보였을 글만 모음(2026-12-20 사용자 결정: 이 착시로 사람이 '진짜'로 판정한 의심이 나왔음)
+          const shownText = (c) => {
+            if (c.style.display !== 'none') return c.innerText;
+            const out = [];
+            const walk = (n) => { for (const x of n.childNodes) { if (x.nodeType === 3) out.push(x.textContent); else if (x.nodeType === 1 && getComputedStyle(x).display !== 'none') walk(x); } };
+            walk(c); return out.join('');
+          };
           for (const d of v.devices) {
             const c = document.getElementById('device-card-' + d.id);
-            cards[d.id] = c ? c.innerText.replace(/\\s+/g, ' ').trim() : null;
+            cards[d.id] = c ? shownText(c).replace(/\\s+/g, ' ').trim() : null;
             card_cls[d.id] = c ? c.className : null;
           }
           const el = (id) => document.getElementById(id);

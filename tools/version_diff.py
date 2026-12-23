@@ -17,6 +17,9 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from hunter import screen_map  # noqa: E402
+
 FIELDS = ("status", "mode", "setTemp", "fanSpeed", "locked", "errorCode")
 
 
@@ -50,7 +53,13 @@ def effect(prev: dict | None, rec: dict) -> dict:
             dev[str(d["id"])] = ch
     acards, bcards = (after.get("screen") or {}).get("cards") or {}, (before.get("screen") or {}).get("cards") or {}
     cards = {str(k): v for k, v in acards.items() if bcards and bcards.get(k) != v}
-    return {"장비 값": dev, "안내": [t.get("text") for t in rec.get("toasts") or []],
+    # v2 화면(12-23): 새 이력(시각은 뺌), API 응답, 카드·이력 창 밖 화면 요소(요약·현황표·예약·그룹 목록 등)의 바뀐 글
+    n0 = {h.get("n") for h in (bi.get("v2") or {}).get("history_tail") or []}
+    hist = [" · ".join(str(h.get(k)) for k in ("type", "device", "detail")) for h in (ai.get("v2") or {}).get("history_tail") or [] if h.get("n") not in n0]
+    was, now = (screen_map.lines(x.get("screen") or {}) for x in (before, after))
+    other = {f"화면의 {k}": v for k, v in now.items() if not k.startswith("카드") and k != "이력" and was and was.get(k) != v}
+    api = rec.get("api") or {}
+    return {**other, "새 이력": hist, "API 응답": [api.get("status"), api.get("response")] if api else None, "장비 값": dev, "안내": [t.get("text") for t in rec.get("toasts") or []],
             "선택": ai.get("selected"), "단위": ai.get("unit"), "권한": ai.get("role"), "연결": ai.get("gateway_online"),
             "카드 글자": cards}
 
@@ -66,7 +75,7 @@ def compare(a_run: Path, b_run: Path) -> dict:
             ea, eb = effect(pa, ra), effect(pb, rb)
             pa, pb = ra.get("state") or pa, rb.get("state") or pb
             steps += 1
-            parts = [p for p in ea if ea.get(p) != eb.get(p)]
+            parts = [p for p in {**ea, **eb} if ea.get(p) != eb.get(p)]
             if not parts:
                 continue
             diff_steps += 1
@@ -107,11 +116,11 @@ def render(r: dict, a_label: str, b_label: str) -> str:
     return "\n".join(L) + "\n"
 
 
-PIN_PARTS = ("장비 값", "안내", "선택", "단위", "권한", "연결")  # 카드 글자는 실내 온도 같은 숫자가 섞여 흔들릴 수 있어 뺌
+PIN_PARTS = ("새 이력", "장비 값", "안내", "선택", "단위", "권한", "연결")  # 카드 글자는 실내 온도 같은 숫자가 섞여 흔들릴 수 있어 뺌
 PIN = '''"""새 버전 동작 고정 시험(자동 생성: tools/version_diff.py pin). 사람이 '의도된 변경'으로 확인한 동작을 다음 버전부터 지킵니다.
 
 - 비교: {a} → {b}, 모양 {n}번 `{action}` 뒤 {part}
-- 판: 환경 변수 VCCS_TARGET(없으면 고친 판 v2)
+- 판: 환경 변수 VCCS_TARGET(없으면 결함 없는 새 판 v3)
 """
 import json
 import os
@@ -123,7 +132,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-from hunter.vccs import Vccs  # noqa: E402
+from hunter import engine  # noqa: E402
 from version_diff import effect  # noqa: E402
 
 STEPS = json.loads({steps!r})
@@ -132,10 +141,10 @@ PART = {part!r}
 
 
 def test_pin_{slug}():
-    target = Path(os.environ.get("VCCS_TARGET") or ROOT / "target" / "clean_v2" / "virtual-controller.html")
+    target = Path(os.environ.get("VCCS_TARGET") or ROOT / "target" / "v3_base" / "virtual-controller.html")
     with sync_playwright() as p:
         b = p.chromium.launch()
-        v = Vccs(b, target).open()
+        v = engine.open_vccs(b, target)
         try:
             prev = {{"internal": v.read_state()["internal"], "screen": v.read_state()["screen"]}}
             got = None

@@ -1,0 +1,86 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "목적지 계획(목적지 계획관 출력, D-184)",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "plans"
+ ],
+ "properties": {
+  "plans": {
+   "type": "array",
+   "maxItems": 8,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "rule_id",
+     "steps"
+    ],
+    "properties": {
+     "rule_id": {
+      "type": "string"
+     },
+     "steps": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "name"
+       ],
+       "properties": {
+        "name": {
+         "enum": [
+          "api",
+          "apply",
+          "apply_nowait",
+          "building_off",
+          "clock_advance",
+          "clock_set",
+          "group_create",
+          "group_delete",
+          "hist_filter",
+          "local_power",
+          "local_temp",
+          "pick_state",
+          "quick_power",
+          "reboot",
+          "refresh",
+          "room_temp",
+          "schedule_create",
+          "schedule_delete",
+          "schedule_toggle",
+          "select_card",
+          "set_fail",
+          "set_fan",
+          "set_lock",
+          "set_mode",
+          "set_power",
+          "setup_clear_error",
+          "setup_error",
+          "setup_gateway",
+          "setup_role",
+          "state_filter",
+          "switch_unit",
+          "temp_down",
+          "temp_up",
+          "toggle_multi",
+          "wait"
+         ]
+        },
+        "args": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "impossible": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

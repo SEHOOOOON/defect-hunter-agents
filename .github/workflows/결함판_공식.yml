@@ -1,0 +1,192 @@
+# v3 결함 판 채점: 연습과 공식을 같은 파일로 돌림(연습이 잘 돌면 공식도 같은 길, 2026-12-23. 아직 올리지도 돌리지도 않음). 결함판.yml과 다른 점:
+#   1) 결함 없는 판을 고름(연습 v2_base, 공식 v3_base)  2) 'ai'를 켜면 탐색이 AI를 씀(구독 로그인, 한 번에 하나)  3) 탐색하는 컴퓨터에서는 정답을 먼저 지움
+# 엔진 세션은 result-cards(카드별 판정)만 받음. result-defects와 기록(rec-*)은 결함 심기 세션이 봄.
+# 버튼으로만 시작. 공식 시험은 한 번뿐이라 docs/점검/v3_공식시험_준비_20261222.md의 순서를 다 확인한 뒤 누름.
+name: v3 결함 판 채점(연습·공식)
+
+on:
+  workflow_dispatch:
+    inputs:
+      clean:
+        description: "결함 없는 판(연습 = v2_base, 공식 = v3_base)"
+        type: choice
+        options: [v2_base, v3_base]
+        default: v2_base
+      routes:
+        description: "저장한 길을 더함(약 470동작, AI 안 씀)"
+        type: boolean
+        default: false
+      boards:
+        description: "탐색할 판(빈칸 = 모두, 예: clean B01 B02)"
+        type: string
+        default: ""
+      clean_run:
+        description: "결함 없는 판 탐색을 다시 안 돌리고 가져올 앞선 실행 번호(빈칸 = 안 가져옴)"
+        type: string
+        default: ""
+      charters:
+        description: "결함마다 정해진 동작 목록도 돌림(식이 잡나)"
+        type: boolean
+        default: true
+      ai:
+        description: "AI를 켠 탐색(구독 사용량이 듦)"
+        type: boolean
+        default: false
+
+env:
+  P3_CLEAN: ${{ inputs.clean }}
+
+permissions:
+  contents: read
+  actions: read   # 앞선 실행의 기록을 가져올 때
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.mk.outputs.shards }}
+      boards: ${{ steps.mk.outputs.boards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: sealed
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - name: 식·도구 지문이 결과 보기 전에 고정한 것과 같은지(다르면 멈춤)
+        env: { PYTHONIOENCODING: utf-8 }
+        run: python tools/v3_결함판.py lock check
+      - id: mk
+        name: 실행 목록(조각 7개 + 묶음 판과 결함 없는 판)
+        env: { PYTHONIOENCODING: utf-8, BOARDS: "${{ inputs.boards }}" }
+        run: |
+          set -f
+          python tools/v3_결함판.py matrix sealed/v3_결함판 $BOARDS >> "$GITHUB_OUTPUT"
+
+  charters:
+    needs: prepare
+    if: ${{ inputs.charters }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: sealed
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - name: 결함마다 동작 목록을 결함 판과 결함 없는 판에 돌림
+        env: { PYTHONIOENCODING: utf-8 }
+        run: python tools/v3_결함판.py charters sealed/v3_결함판 ${{ matrix.shard }} 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "rec-charters-${{ matrix.shard }}", path: "runs/", retention-days: 14, overwrite: true }
+
+  explore:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.ai && 1 || 9 }}   # AI는 한 번에 하나(구독 5시간 한도)
+      matrix:
+        board: ${{ fromJSON(needs.prepare.outputs.boards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: sealed
+          persist-credentials: false
+      - name: 정답을 지우고 이 판만 남김(탐색하는 컴퓨터에 정답을 두지 않음)
+        run: |
+          mkdir keep
+          if [ "${{ matrix.board }}" != clean ]; then mv "sealed/v3_결함판/묶음/${{ matrix.board }}/virtual-controller.html" keep/; else cp "target/$P3_CLEAN/virtual-controller.html" keep/; fi
+          rm -rf sealed
+          test -f keep/virtual-controller.html
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - if: ${{ inputs.ai }}
+        run: npm install -g @anthropic-ai/claude-code@2.1.332
+      - name: 끝까지 탐색(7,000동작, 씨앗 1 — 결함 없는 판도 같은 씨앗)
+        env:
+          PYTHONIOENCODING: utf-8
+          DISABLE_AUTOUPDATER: "1"
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.ai && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+        run: |
+          set +e
+          name="T-explore-${{ matrix.board }}"   # 실행 이름은 영문·숫자만 받음
+          more=""; [ "${{ inputs.routes }}" = true ] && more="--routes"
+          if [ "${{ inputs.ai }}" = true ]; then
+            export CLAUDE_CODE_OAUTH_TOKEN="$(printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | tr -d '[:space:]')"
+            case "$CLAUDE_CODE_OAUTH_TOKEN" in sk-ant-oat*) ;; *) echo "구독 토큰이 없거나 모양이 다름(API 키는 쓰지 않음)"; exit 1;; esac
+            export DH_AI_STEP_END=$(( $(date +%s) + 335 * 60 ))   # 한도면 초기화까지 기다림(D-126)
+            timeout 335m python -m hunter.run --target keep/virtual-controller.html --charters ai $more --budget 7000 --seed 1 --no-cause --run-id "$name"
+          else
+            timeout 130m python -m hunter.run --target keep/virtual-controller.html --charters deep $more --budget 7000 --seed 1 --no-ai --run-id "$name"
+          fi
+          rc=$?
+          d="runs/$name"
+          [ -f "$d/steps.jsonl" ] || { echo "탐색 기록이 없음(끝 코드 $rc) — 실패로 멈춤"; exit 1; }
+          echo $rc > "$d/exit_code"
+          gzip -9 "$d/steps.jsonl"
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "rec-explore-${{ matrix.board }}", path: "runs/", retention-days: 14, overwrite: true }
+
+  grade:
+    needs: [prepare, charters, explore]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/defect-hunter-sealed
+          token: ${{ secrets.SEALED_REPO_TOKEN }}
+          path: sealed
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.10" }
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: runs, pattern: "rec-*", merge-multiple: true }
+      - if: ${{ inputs.clean_run != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: runs, name: rec-explore-clean, run-id: "${{ inputs.clean_run }}", github-token: "${{ github.token }}" }
+      - name: 채점(정답은 이 단계에서만 읽음)
+        env: { PYTHONIOENCODING: utf-8 }
+        run: |
+          for f in runs/T-explore-*/steps.jsonl.gz; do [ -f "$f" ] && gunzip "$f"; done
+          python tools/v3_결함판.py lock check
+          python tools/v3_결함판.py grade sealed/v3_결함판 _out | tee _out_합계.txt
+          mv _out_합계.txt _out/합계.txt
+          cp evaluation/v3_2단계_다시재기_지문.json _out/
+          echo "${GITHUB_SHA}" > _out/커밋.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-cards
+          retention-days: 90
+          path: |
+            _out/카드별.json
+            _out/합계.txt
+            _out/v3_2단계_다시재기_지문.json
+            _out/커밋.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: result-defects, path: _out/결함별.json, retention-days: 90 }

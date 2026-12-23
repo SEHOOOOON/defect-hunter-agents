@@ -463,7 +463,8 @@ def action_checks(step: dict, ctx: CtxV2) -> list[tuple]:
         key, st = args["key"], PICK_KEY.get(args["state"])
         ids = list(bd) if key == "ALL" else next((g["ids"] for g in bv.get("groups", []) if "G:" + g["name"] == key), []) if key.startswith("G:") else [i for i in bd if _group_of(bv, i) is None]
         want = sorted(i for i in ids if st and STATE[st](bd[i]))
-        if sorted(a["internal"]["selected"]) != want:
+        # 처리 중이던 장비는 누르기 앞뒤 어느 순간에 끝났는지 알 수 없어 빼고 견줌(12-22, v3 판 기록에서 잘못된 신고)
+        if (set(a["internal"]["selected"]) ^ set(want)) - set(bv.get("processing") or []):
             out.append(("R-GRP-004-1", None, "selected", want, sorted(a["internal"]["selected"]), f"현황 칸 {key}·{st}"))
     if name == "schedule_create":
         _schedule_create(args, b, a, role, out)
@@ -997,8 +998,14 @@ def _api_more(method, path, body, role, st, resp, b, a, api) -> list[tuple]:
             out.append(("R-API-003-2", None, "command.status", want_s, ca["status"], f"장비별 {res}, 거부 {rejected}"))
     if method == "GET" and st == 200 and isinstance(resp, dict):
         if p0 == "/api/status":   # R-API-004-2
-            want_c = {k: sum(1 for d in _dev(a).values() if f(d)) for k, f in (("run", STATE["운전"]), ("stop", STATE["정지"]), ("off", STATE["통신 불가"]), ("err", STATE["에러"]))}
-            if resp.get("counts") != want_c:
+            f = {"run": STATE["운전"], "stop": STATE["정지"], "off": STATE["통신 불가"], "err": STATE["에러"]}
+            kind = lambda d: tuple(int(bool(t(d))) for t in f.values())  # noqa: E731
+            want_c = dict(zip(f, map(sum, zip(*(kind(d) for d in _dev(a).values())))))
+            # 응답을 만든 뒤 화면을 읽기 전에 명령이 끝날 수 있음(12-23) → 그 사이 바뀐 장비만 앞 상태로도 세어 보고, 그렇게 나올 수 있는 수가 아니면 위반
+            can = {(0,) * len(f)}
+            for i, d in _dev(a).items():
+                can = {tuple(map(sum, zip(o, k))) for o in can for k in {kind(d), kind(bd.get(i) or d)}}
+            if resp.get("counts") not in [dict(zip(f, o)) for o in can]:
                 out.append(("R-API-004-2", None, "status.counts", want_c, resp.get("counts"), ""))
         if p0 == "/api/devices" and "group=" in path:   # R-API-004-3
             g = re.search(r"group=([^&]*)", path).group(1)

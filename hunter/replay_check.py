@@ -17,7 +17,10 @@ from hunter import engine, oracle
 
 def records(run_dir: Path):
     prev, cur_ch = None, None
-    with open(Path(run_dir) / "steps.jsonl", encoding="utf-8") as f:
+    p = Path(run_dir) / "steps.jsonl"
+    gz = p.with_name("steps.jsonl.gz")
+    import gzip   # GitHub에서 받은 기록은 압축되어 있음(12-20 결함 심기 세션 알림)
+    with (open(p, encoding="utf-8") if p.exists() or not gz.exists() else gzip.open(gz, "rt", encoding="utf-8")) as f:
         for line in f:
             r = json.loads(line)
             if r.get("charter_id") != cur_ch or "before" in r:

@@ -233,7 +233,10 @@ def sequences(seed: int = 0) -> list[dict]:
                             S("apply_nowait"), S("building_off")]),
         ("API로 잠근 뒤 화면 적용", [S("api", method="PATCH", path=f"/api/devices/{d}", body={"locked": True}, role=None), S("select_card", dev_id=d),
                             S("set_mode", mode="HEAT"), S("apply")]),
-        ("화씨에서 API 읽기·쓰기", [S("switch_unit", unit="F"), S("api", method="PATCH", path=f"/api/devices/{d}", body={"setTemp": 26}, role=None),
+        ("화씨에서 API 읽기·쓰기", [S("switch_unit", unit="F"), S("api", method="PATCH", path=f"/api/devices/{d}", body={"setTemp": 80}, role=None),   # °F로 착각한 값: API는 늘 °C라 거절해야 함
+                            S("api", method="POST", path="/api/commands", body={"deviceIds": [e], "set": {"setTemp": 80}}, role=None),
+                            S("api", method="POST", path="/api/schedules", body={"name": "화씨", "days": [1], "time": "08:05", "set": {"setTemp": 80}, "target": "ALL"}, role=None),
+                            S("api", method="PATCH", path=f"/api/devices/{d}", body={"setTemp": 26}, role=None),
                             S("api", method="GET", path=f"/api/devices/{d}?unit=F", body=None, role=None), S("select_card", dev_id=d)]),
         ("현장 리모컨 뒤 새로고침", [S("local_temp", dev_id=d, delta=2), S("local_power", dev_id=d, on=True), S("refresh")]),
         ("응답 없음 장비 섞어 적용", [S("set_fail", dev_id=e, on=True), S("toggle_multi"), S("select_card", dev_id=d), S("select_card", dev_id=e),

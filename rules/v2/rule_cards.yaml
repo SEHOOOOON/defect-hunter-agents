@@ -1987,3 +1987,314 @@
     expect: 현장 조작(R-LOCAL-003-3)과 같게 패널 값은 다시 불러오고 다시 불러왔다는 안내는 없음
   approval: 승인
   origin: 사용자 결정
+- id: R-STATE-002-1
+  source: 11절 상태 정합성 (2026-12-22 맡겨 준 결정, U-61)
+  template: non_target_unchanged
+  check: code
+  layer: 1층
+  params:
+    when: 어떤 동작이든(통신을 끊거나 이을 때는 뺌)
+    fields: [status, mode, setTemp, fanSpeed, locked]
+    expect: 값이 바뀐 장비마다 그 까닭이 같은 때에 있음 — 끝난 명령이 보낸 항목, 그 장비의 예약·현장 이력, 시험 도구로 그 장비에 넣은 오류
+  note: 카드 고르기·단위 바꾸기·그룹 만들기처럼 제어가 아닌 동작에서 엉뚱한 장비가 바뀌는 것을 봄. 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: 사용자 결정
+- id: R-GRP-006-9
+  source: REQ-GRP-006, REQ-HIST-001
+  template: history_logged
+  check: code
+  layer: 1층
+  params:
+    event: API로 건물 전체 끄기를 보냄
+    type: 제어
+    must_include: 건물 전체 끄기(화면에서 할 때와 같은 이름)
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(B01)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-LOCAL-003-4
+  source: REQ-SELECT-001, REQ-LOCAL-003
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    when: 여러 대를 고름
+    screen: 패널 이름 줄의 장비와 패널 정보의 표시 기준
+    expect: 같은 장비
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(B03)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-NOTIFY-001-4
+  source: REQ-NOTIFY-001, REQ-BATCH-001
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    when: 명령을 보내 아직 처리 중이라는 안내
+    screen: toast
+    expect: 같은 안내에서 결과(적용됨)를 미리 말하지 않음
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(B05)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-NOTIFY-001-5
+  source: 'REQ-NOTIFY-001 (12-13 사용자 답: 같은 종류의 조작은 결과 안내도 같게)'
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    when: 화면에서 예약을 켜거나 끄거나 지움
+    screen: toast
+    expect: 안내가 있음
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(B07)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-CMD-004-4
+  source: 'REQ-SCH-004, REQ-CMD-004 (12-20 사용자 결정: 새로고침해도 고장도 남김)'
+  template: persist_after_refresh
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 시험 도구로 넣은 응답하지 않음 고장
+    expect: 새로고침 뒤에도 그대로
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(Q131)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-MODE-002-4
+  source: REQ-MODE-002('설정 온도 표시가 ---')
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    field: cards
+    when: mode in [FAN, DRY]
+    display: '---'
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(Q141)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-HIST-001-3
+  source: REQ-HIST-001(이력 문구)
+  template: history_logged
+  check: code
+  layer: 1층
+  params:
+    event: 무엇을 무엇으로 바꾼 이력
+    expect: 받침에 맞는 조사(으로·로)
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(Q144)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-SCH-004-5
+  source: REQ-SCH-004·10절 대안 동작, REQ-HIST-001
+  template: history_logged
+  check: code
+  layer: 1층
+  params:
+    event: 잠긴 장비에 '잠금 해제 + 다른 항목' 예약이 실행됨
+    type: 예약
+    expect: 이력에는 실제로 한 잠금 해제만 적힘
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(Q145)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-GRP-003-5
+  source: 'REQ-GRP-003 (12-20 사용자 결정: 옛 예약은 같은 이름의 새 그룹에 붙지 않음)'
+  template: non_target_unchanged
+  check: code
+  layer: 1층
+  params:
+    action: 그룹 만들기
+    targets: 먼저 있던 예약
+    expect: 새 그룹을 대상으로 삼지 않음
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(Q149)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-SCH-004-6
+  source: REQ-SCH-004, REQ-HIST-003(장비로 거르기)
+  template: history_logged
+  check: code
+  layer: 1층
+  params:
+    event: 통신이 끊겨 예약을 실행하지 못함
+    type: 예약
+    device: 대상 장비마다
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(Q151)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-GATEWAY-002-2
+  source: 'REQ-GATEWAY-002, REQ-STATE-001 (사용자 결정 U-15: 끊긴 동안은 ''통신 불가''로 셈)'
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    field: overview
+    when: gateway_online == false
+    expect: 운전·정지 수가 실제 그 상태인 장비 수(끊긴 장비를 정지로 세지 않음)
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(Q152)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-FAN-001-3
+  source: REQ-FAN-001(풍량 표시는 약풍·중풍·강풍·자동)
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    field: cards
+    when: fanSpeed == AUTO
+    expect: 풍량이 '자동'으로만 읽힘(아이콘 글자가 섞이지 않음)
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(Q154)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾고 사람이 확인
+- id: R-GRP-003-6
+  source: REQ-GRP-003, REQ-API-002(API는 화면과 같은 결과)
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    screen: group_list의 '예약에 쓰임'
+    internal: 그 그룹을 대상으로 하는 켜진 예약이 있음
+  note: AI가 결함을 심지 않은 판에서 찾은 버그(U62)를 검사로 옮김(2026-12-23). 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾음(사람 확인 전, U-62)
+- id: R-GRP-005-5
+  source: 'REQ-GRP-005, REQ-CONTROL-001'
+  template: request_applied
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 바로 켜기·끄기가 보낸 항목
+    expect: 전원만. 패널에 눌러만 둔 모드·온도·풍량·잠금은 보내지 않음
+  note: AI가 결함을 심지 않은 판의 기록에서 찾은 버그(U66)를 검사로 옮김(2026-12-23). 사람 확인 전. 공식 시험 48장에는 없음.
+  approval: 승인
+  origin: AI가 찾음(사람 확인 전, 사용자가 맡긴 결정으로 넣음)
+- id: R-STATE-001-3
+  source: REQ-STATE-001, REQ-CONTROL-001
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 패널의 켜진 단추
+    expect: 패널에서 켜진 모드·풍량·잠금·전원 단추 = 패널이 가진 값
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 단추를 눌러도 패널의 켜진 단추가 그대로인 것을 아무 식도 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-STATE-001-4
+  source: REQ-STATE-001, REQ-SELECT-001
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 패널 정보 글
+    expect: 한 대면 그 장비의 번호·상태·오류 코드, 여러 대면 고른 수와 표시 기준 장비
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 패널 정보 글이 옛 장비나 옛 상태로 남아도 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-SELECT-001-5
+  source: REQ-SELECT-001, REQ-GRP-007
+  template: count_equals
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 선택 N대 글
+    expect: 고른 장비 수, 그중 거르기로 안 보이는 장비 수와 같음
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. '선택 N대' 글이 옛 수로 남아도 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-NOTIFY-001-6
+  source: REQ-NOTIFY-001
+  template: semantic
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 결과 안내
+    expect: 안내가 1개 이상. 그룹을 만들었으면 대수가 실제와 같음
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 그룹·예약 만들기, 그룹 지우기, 단위 바꾸기에서 안내가 안 떠도 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-HIST-001-4
+  source: REQ-HIST-001
+  template: history_logged
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 예약 추가
+    - 재부팅
+    expect: 예약 추가는 예약 이력, 재부팅은 그 장비의 현장 이력이 남음
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 예약을 만들거나 장비가 재부팅해도 이력이 없는 것을 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-GRP-007-3
+  source: REQ-GRP-007
+  template: request_applied
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 상태 거르기
+    expect: 고른 상태로 걸리고, 거르는 동안만 알림이 보임
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 거르기를 골랐는데 안 걸려도 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-SELECT-001-6
+  source: REQ-SELECT-001
+  template: request_applied
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 복수 선택 단추
+    expect: 누르면 켜짐과 꺼짐이 바뀌고, 끄면 많아야 1대만 남음
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 복수 선택 단추를 눌러도 안 바뀌는 것을 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-TEMP-002-5
+  source: REQ-TEMP-002
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 제한 온도 글
+    expect: 고른 단위로 16~30°C 또는 61~86°F
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 제한 온도 글의 단위가 안 바뀌어도 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-STATE-001-5
+  source: REQ-STATE-001, REQ-GATEWAY-001
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 카드의 상태 모양
+    expect: 카드의 상태 모양(운전·정지·오류·통신 끊김) = 장비의 상태
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 통신이 끊기거나 오류가 나도 카드 모양이 옛 상태로 남는 것을 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-SCH-008-4
+  source: REQ-SCH-008
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 예약 목록의 켬·꺼 둠
+    expect: 예약 목록 줄 수 = 예약 수, 줄마다 켬·꺼 둠이 실제와 같음
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 예약을 켜거나 꺼도 목록의 켬 표시가 안 바뀌는 것을 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)
+- id: R-GRP-008-3
+  source: REQ-GRP-008
+  template: screen_equals_internal
+  check: code
+  layer: 1층
+  params:
+    fields:
+    - 현황판 열
+    expect: 현황판의 열 = 전체·지금 있는 그룹마다·그룹 밖(그룹이 없으면 전체만)
+  note: (12-23, 빈 곳 찾기) 정상 기록만 보고 찾음. 그룹을 지워도 현황판 줄에 지운 그룹 수가 남는 것을 못 봤음
+  approval: 승인
+  origin: 식의 빈 곳 찾기(사용자가 맡긴 결정으로 넣음)

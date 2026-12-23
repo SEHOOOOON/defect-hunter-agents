@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "required": ["reviews"],
+  "properties": {
+    "reviews": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule_id", "clauses", "ok", "missing"],
+        "properties": {
+          "rule_id": {"type": "string"}, "clauses": {"type": "array", "items": {"type": "object", "required": ["text", "where"], "properties": {"text": {"type": "string"}, "where": {"type": "string"}}, "additionalProperties": false}}, "ok": {"type": "boolean"}, "missing": {"type": "array", "items": {"type": "string"}},
+          "when": {"type": "string"}, "targets": {"type": "string"}, "expect": {"type": "string"}, "value": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

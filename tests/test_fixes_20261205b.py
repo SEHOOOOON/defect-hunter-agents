@@ -288,7 +288,7 @@ def test_candidate_steps_skip_failed_actions(tmp_path, monkeypatch):
     ex = explore.Explorer.__new__(explore.Explorer)
     for k, v in dict(stopped=False, browser=None, target="t", hints=Counter(), exec_errors=[], open_fail_streak=0, inventory={"x": 1},
                      n_actions=0, budget=100, run_id="T", cells=Counter(), occurrences=Counter(), candidates={}, held=Counter(),
-                     observations=[], rules=[], holds=None, unsupported=set(), charters_done=[]).items():
+                     observations=[], rules=[], holds=None, unsupported=set(), charters_done=[], trace=[], on_step=None).items():
         setattr(ex, k, v)
     r = ex._one({"charter_id": "CH-1"}, steps, io.StringIO())
     cand = next(iter(ex.candidates.values()))

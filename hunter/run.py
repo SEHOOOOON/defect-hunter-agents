@@ -23,7 +23,7 @@ import jsonschema
 from playwright.sync_api import sync_playwright
 
 from hunter import charters as charter_lib
-from hunter import claude_runner, engine, issues, loop, oracle, repro
+from hunter import claude_runner, engine, issues, loop, patrol, oracle, repro
 from hunter.explore import Explorer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,11 +148,21 @@ def main(argv=None) -> int:
                          "2026-11-29 D-75: 미리 본 평가에서 한 실행에 59번 불려 구독 5시간 한도에 걸림, 찾기·채점과 무관")
     ap.add_argument("--quick", action="store_true",
                     help="(개발 확인용, 본 평가에서 쓰지 않음) 'AI 호출'의 공통 앞부분을 v2 기능 시험 30개·v2 비교 틀로 줄여 AI 단계가 빨리 돌게 함(2026-12-03)")
+    ap.add_argument("--wide", action="store_true", help="균형 순찰 '넓게'(코드만, D-184): 경계값·가서 더 해 보기·이어 누르기. deep과 ai에 똑같이 쓸 수 있음. 기본 꺼짐")
+    ap.add_argument("--feedback", action="store_true", help="균형 순찰 '피드백'(ai, D-184): 탐색 설계관에게 계획의 실제 결과와 카드별 '어디까지 왔나'를 줌. 기본 꺼짐")
+    ap.add_argument("--goal", action="store_true", help="균형 순찰 '목적지'(ai, D-184): 한 번도 못 간 카드 상황에만 AI를 부름. 기본 꺼짐")
+    ap.add_argument("--routes", action="store_true", help="저장한 길(rules/v2/닿는_길.json, 약 470동작)을 공통 앞부분 뒤에 더함(코드만, 12-23). 다른 동작을 빼지 않게 예산도 그만큼 늘림. deep과 ai에 똑같이 씀. 기본 꺼짐")
     ap.add_argument("--run-id", help="실행 번호를 직접 정함(클라우드: 일마다 따로 도는 기계라 R001이 겹치므로 일 이름을 씀, 2026-11-29)")
     a = ap.parse_args(argv)
     if a.run_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}", a.run_id):
         sys.exit("--run-id는 영문·숫자·_·-만(40자 이하)")
 
+    if (a.feedback or a.goal) and a.charters != "ai":
+        sys.exit("--feedback·--goal은 AI를 쓰는 기능이라 --charters ai에서만 됨")
+    if a.wide and a.charters not in ("ai", "deep"):
+        sys.exit("--wide는 --charters ai 또는 deep에서만 됨")
+    if a.routes and a.charters not in ("ai", "deep"):
+        sys.exit("--routes는 --charters ai 또는 deep에서만 됨")
     target = (ROOT / TARGETS[a.target]) if a.target in TARGETS else Path(a.target).resolve()
     # 원장에는 절대 경로(사용자 폴더 이름)를 남기지 않음: 저장소 기준 상대 경로, 봉인 폴더는 '../p3-sealed/…'
     tname = a.target if a.target in TARGETS else (rel(target) if target.is_relative_to(ROOT) else
@@ -179,6 +189,12 @@ def main(argv=None) -> int:
         rule_by_id.update({r["id"]: r for r in engine.rules_v2()})
     chs = {"skeleton": [SKELETON_CHARTER], "systematic": charter_lib.systematic(a.seed), "deep": [], "ai": []}[a.charters]
     budget = sum(len(c["steps"]) for c in chs) if a.charters == "skeleton" else a.budget
+    if a.routes and not engine.is_v2(str(target)):
+        sys.exit("--routes는 v2 판에서만 됨")
+    routes = patrol.route_charters(a.seed) if a.routes else []
+    if a.routes and not routes:
+        sys.exit("--routes: rules/v2/닿는_길.json이 없음")
+    budget += sum(len(c["steps"]) for c in routes)
     lines = []
 
     def log(s: str) -> None:
@@ -200,6 +216,13 @@ def main(argv=None) -> int:
                "브라우저": f"Chromium {browser.version}", "Playwright": metadata.version("playwright"),
                "Python": platform.python_version(), "창 크기": "1440×900", "외부 글꼴": "차단(빈 응답)"}
         ex = Explorer(browser, target, rules, run_id, out, budget, holds)
+        balanced = {k: True for k in ("wide", "feedback", "goal") if getattr(a, k)}   # 켠 균형 순찰 스위치(D-184)
+        reach = None
+        if balanced:
+            if not engine.is_v2(str(target)):
+                sys.exit("--wide·--feedback·--goal은 v2 판에서만 됨")
+            reach = patrol.watcher()
+            ex.on_step = reach.on_step
         claude_runner.CALL_LOG = out / "calls.jsonl"   # AI 호출마다 한 줄씩 바로 남김(원장이 못 써져도 사용량 기록은 남음, 2026-12-06 보완)
         calls, rounds, stopped = [], [{"round": 1, "source": a.charters}], None
         if a.charters == "ai":
@@ -207,17 +230,19 @@ def main(argv=None) -> int:
                 sys.exit("--charters ai는 AI를 부르므로 --no-ai와 같이 쓸 수 없음")
             if a.quick:   # 확인용: 공통 앞부분을 줄여 탐색 설계관·판정관·기준 밖 검토가 짧은 예산 안에서 돌게 함
                 from hunter import charters_v2
-                calls, rounds, stopped = loop.ai_rounds(ex, rules, budget, a.rounds, log, a.seed, base=loop.common_prefix(a.seed, target)[:30],
-                                                        probes_first=charters_v2.battery(a.seed), free=not a.no_free)
+                calls, rounds, stopped = loop.ai_rounds(ex, rules, budget, a.rounds, log, a.seed, base=loop.common_prefix(a.seed, target)[:30] + routes,
+                                                        probes_first=charters_v2.battery(a.seed), free=not a.no_free, reach=reach, **balanced)
             else:
-                calls, rounds, stopped = loop.ai_rounds(ex, rules, budget, a.rounds, log, a.seed, probes_first=loop.probe_battery(a.seed, target),
-                                                        free=not a.no_free)
+                calls, rounds, stopped = loop.ai_rounds(ex, rules, budget, a.rounds, log, a.seed, base=loop.common_prefix(a.seed, target) + routes, probes_first=loop.probe_battery(a.seed, target),
+                                                        free=not a.no_free, reach=reach, **balanced)
         elif a.charters == "deep":  # AI 없이(D-51): 공통 앞부분 + 비교 틀 묶음 + 남은 예산은 무작위 길게 누르기
-            base = loop.common_prefix(a.seed, target)
+            base = loop.common_prefix(a.seed, target) + routes
             ex.run_charters(base)
             n0 = ex.n_actions
             ex.run_relations(loop.probe_battery(a.seed, target))
             log(f"  조건 2개·3개 조합 {len(base)}개 → 누르기 {n0}번 · 비교 틀 묶음 누르기 {ex.n_actions - n0}번")
+            if a.wide:
+                patrol.wide(ex, reach, a.seed, log, walks=False)
             nw = ex.run_walks(random.Random(a.seed))
             log(f"  상태를 보며 무작위로 길게 누르기 {nw}번(남은 예산)")
             rounds = [{"round": 1, "source": "공통 앞부분(코드)", "charters": len(base)},
@@ -295,9 +320,9 @@ def main(argv=None) -> int:
                    # 두 방식의 공통 앞부분이나 AI 입력을 바꾸는 파일(2026-12-05 전체 점검 A8)
                    "more_inputs_sha256": {p: sha(ROOT / p) for p in ("rules/시험축.yaml", "rules/답변.yaml", "rules/v2/답변.yaml",
                                                                      "rules/알려진_결함.yaml", "docs/v2/02_PRODUCT_SRS_v2.md",
-                                                                     "docs/계약/01_동작목록.md", "docs/계약/01_동작목록_v2.md")
+                                                                     "docs/계약/01_동작목록.md", "docs/계약/01_동작목록_v2.md", *(["rules/v2/닿는_길.json"] if a.routes else []))
                                           if (ROOT / p).exists()},
-                   "charters": a.charters, "seed": a.seed, "charter_count": len(ex.charters_done), **({"quick": True} if a.quick else {}),
+                   "charters": a.charters, "seed": a.seed, "charter_count": len(ex.charters_done), **({"balanced_patrol": balanced} if balanced else {}), **({"quick": True} if a.quick else {}), **({"routes": len(routes)} if routes else {}),
                    "cause_analyst": use_cause},  # 원인 분석관을 불렀는지(D-75: 본 평가는 두 방식 모두 끔)
         "env": {**env, "Claude Code": claude_runner.cli_version() if calls else "(호출 없음)"},
         "budget": {"actions": budget, "rounds": a.rounds if a.charters == "ai" else 1, "max_confirm": a.max_confirm},
@@ -330,14 +355,27 @@ def main(argv=None) -> int:
     cost = sum(c.get("total_cost_usd") or 0 for c in calls)
     log(f"  해 본 조합: {cov['cells_filled']}/{cov['cells_total']}칸(조건 조합 표) · 화면의 버튼 {cov['visible_controls']}개 중 "
         f"동작 목록에 없는 것 {len(cov['unlisted_controls'])}개")
-    nout = len(((ledger.get("outside") or {}).get("suspects")) or [])
+    suspects_all = ((ledger.get("outside") or {}).get("suspects")) or []
+    nout = len(suspects_all)
     nknown = sum(1 for f in found if f.get("known_issue"))
     log(f"  결과: 새 신고 {len(found) - nknown}건(이미 정한 결함 다시 찾음 {nknown}건은 따로) · 규칙 밖 의심 {nout}건 · 두 번 중 한 번만 일어나 사람이 볼 것 {ledger['counts']['race_suspects']}건 · "
         f"AI 호출 {len(calls)}회(API 환산 약 ${cost:.3f}, 실제 청구 아님) · 기록 runs/{run_id}/ · 보고서 runs/{run_id}/보고서.html")
     # 두 길 비교 결과를 실행마다 남김(D-54: 규칙과 두 길 비교가 어긋나는 곳 찾기용)
     (out / "relations.json").write_text(json.dumps(ex.relations, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    from hunter import buttons, expr_report, report_run, suspect_view
+    if engine.is_v2(str(target)):   # 사람이 볼 것을 돕는 덧붙임(12-23): 검사식으로 다시 보기, AI 의심 정리, 새 버튼. 원장과 따로 씀
+        failed = []
+        for name, extra in (("검사식 다시 보기", lambda: expr_report.write(out, target, log)),
+                            ("AI 의심 정리", lambda: suspects_all and suspect_view.write(out, target, suspects_all, log)),
+                            ("새 버튼 보기", lambda: buttons.write(out, target, log))):
+            try:
+                extra()
+            except Exception as e:  # noqa: BLE001 — 원장은 이미 썼으므로 실행을 실패로 만들지 않되 조용히 넘기지 않음
+                failed.append(f"{name} 실패: {type(e).__name__}: {str(e)[:150]}")
+                log("  " + failed[-1])
+        if failed:
+            (out / "덧붙임_실패.json").write_text(json.dumps(failed, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "요약.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    from hunter import report_run
     try:
         report_run.write(out)  # 실행마다 HTML 보고서 한 장(PLAN 10-5)
     except Exception as e:  # noqa: BLE001 — 보기용 보고서 한 장이 실패해도 결과(원장)는 이미 썼으므로 실행을 실패로 만들지 않음(2026-11-29)

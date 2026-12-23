@@ -68,9 +68,19 @@ def hist_lines(rec: dict) -> list[str]:
     return [" | ".join(str(c) for c in r) for r in rows if isinstance(r, list)]
 
 
+def api_lines(rec: dict, cut=lambda s: s) -> list[str]:
+    """화면에는 없지만 AI에게 보여 주는 것: 페이지 안 API 응답과 첫 페이지 오류. 지도(줄여서)와 인용 검사(전체)가 같이 씀(U-49)."""
+    api, out = rec.get("api"), []
+    if api:
+        out.append(f"API 응답: {api.get('status')} {cut(json.dumps(api.get('response'), ensure_ascii=False))}")
+        if api.get("command_after") is not None:
+            out.append(f"API 명령 조회(처리 뒤): {cut(json.dumps(api.get('command_after'), ensure_ascii=False))}")
+    return out + [f"페이지 오류: {cut(str(e))}" for e in (rec.get("page_errors") or [])[:1]]
+
+
 def text_after(rec: dict) -> str:
-    """그 단계 뒤 화면 글 전부 + 그 단계의 안내 + (있으면) 이력 팝업 표(인용 검사·재현에 씀)."""
-    return "\n".join(list(lines(rec["state"]["screen"]).values()) + toasts(rec) + hist_lines(rec))
+    """그 단계 뒤 화면 글 전부 + 그 단계의 안내 + (있으면) 이력 팝업 표 + API 응답·페이지 오류(인용 검사·재현에 씀)."""
+    return "\n".join(list(lines(rec["state"]["screen"]).values()) + toasts(rec) + hist_lines(rec) + api_lines(rec))
 
 
 def _norm(s: str) -> str:
@@ -99,17 +109,13 @@ def step_diff(rec: dict) -> tuple[list[str], list[str]]:
         n0, k0 = ks[0]
         head = f"{kind}{n0}" if len(ks) == 1 else f"{kind} {len(ks)}개({'·'.join(n for n, _ in ks)}), 예 {kind}{n0}"
         raw.append(f"{head}: {_cut(a.get(k0))} → {_cut(b.get(k0))}")
-    api = rec.get("api")
-    if api:   # 페이지 안 API 응답은 화면에 없으므로 응답 그대로(줄여서) 보여 줌
-        raw.append(f"API 응답: {api.get('status')} {_cut(json.dumps(api.get('response'), ensure_ascii=False))}")
-        if api.get("command_after") is not None:
-            raw.append(f"API 명령 조회(처리 뒤): {_cut(json.dumps(api.get('command_after'), ensure_ascii=False))}")
+    extra = api_lines(rec, _cut)   # 페이지 안 API 응답은 화면에 없으므로 응답 그대로(줄여서) 보여 줌
+    raw += [x for x in extra if x.startswith("API")]
     raw += [f"안내: {t}" for t in toasts(rec)]
     hl = hist_lines(rec)
     if rec.get("hist_rows") is not None:
         raw.append(f"이력 화면(거른 결과): {len(hl)}줄" + (" — 위에서부터 " + " / ".join(_cut(x) for x in hl[:HIST_SHOW]) if hl else ""))
-    if rec.get("page_errors"):
-        raw.append(f"페이지 오류: {_cut(str(rec['page_errors'][0]))}")
+    raw += [x for x in extra if not x.startswith("API")]
     return ch, raw
 
 

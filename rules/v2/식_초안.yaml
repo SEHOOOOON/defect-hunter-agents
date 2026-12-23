@@ -7,7 +7,7 @@ R-ENV-001-2:
   기대: sorted(d["id"] for d in 장비.values()) == list(range(1, 17)) and all(d["id"] == int(j) and str(d["id"]) != d["name"] for j, d in 장비.items())
   값: sorted((d["id"], d["name"]) for d in 장비.values())
 R-ENV-001-3:
-  못씀: 사전에 '저장 상태가 없는 최초 로드'를 가리키는 낱말이나 동작 이름이 없어 언제 볼지 정할 수 없음
+  못씀: 저장 상태가 없는 최초 로드 시점을 가리는 낱말·동작이 사전에 없어 언제 기본값을 볼지 정할 수 없음
 R-SELECT-001-1:
   대상: '[j for j in 화면_카드꼴 if j in 장비 and j not in 화면_옛값장비]'
   기대: ("selected" in 화면_카드꼴[i].split()) == (i in 선택)
@@ -56,7 +56,13 @@ R-CONTROL-001-3:
   기대: all(대기값.get(f) == 장비[대기값["id"]][f] for f in ("status", "mode", "setTemp", "fanSpeed", "locked"))
   값: '(대기값, {f: 장비[대기값["id"]][f] for f in ("status", "mode", "setTemp", "fanSpeed", "locked")})'
 R-CONTROL-001-4:
-  못씀: 적용할 때의 대기값이 처리가 끝나는 단계까지 남지 않고 명령 기록에도 요청 값이 없어, 허용 장비가 '요청값'으로 바뀌었는지 비교할 기준을 식으로 얻을 수 없음
+  언제: 동작 == "apply" and 전.대기값 is not None and bool(전.편집항목) and 전.역할 != "VIEWER" and 전.게이트웨이 and 게이트웨이
+  대상: '[j for j in 전.선택 if j in 장비 and j in 전.장비 and j not in 전.처리중 and j not in 전.재부팅중 and j not in 처리중 and j not in 재부팅중 and j not in 응답없음 and j not in 시험고장 and not 전.장비[j]["errorCode"] and not 장비[j]["errorCode"]
+    and (not 전.장비[j]["locked"] or ("locked" in 전.편집항목 and 전.대기값.get("locked") is False))]'
+  기대: all((abs(장비[i][f] - 전.대기값[f]) < 0.01 if f == "setTemp" else 장비[i][f] == 전.대기값[f]) for f in 전.편집항목 if f in ("status", "mode", "setTemp", "fanSpeed", "locked") and not (전.장비[i]["locked"] and f != "locked")
+    and not (f == "setTemp" and (전.대기값.get("mode") if "mode" in 전.편집항목 else 전.장비[i]["mode"]) in ("FAN", "DRY"))) and (화면갱신대기 or i in 화면_옛값장비 or (("mode-" + str(장비[i]["mode"]).lower()) in 화면_카드꼴.get(i, "")
+    and (장비[i]["mode"] in ("FAN", "DRY") or (str(round(장비[i]["setTemp"] * 1.8 + 32)) + "°F" if 단위 == "F" else str(float(round(장비[i]["setTemp"], 1))) + "°C") in 화면_카드글.get(i, ""))))
+  값: '(i, {f: 장비[i].get(f) for f in 전.편집항목}, 전.대기값, 화면_카드꼴.get(i), 화면_카드글.get(i))'
 R-CONTROL-001-5:
   언제: 여러대 and bool(전.처리중) and not 처리중 and 대기값 is not None and 대기값 == 전.대기값 and 대기값.get("id") in 장비
   기대: 대기값["id"] in 선택 and all(대기값.get(f) == 장비[대기값["id"]][f] for f in ("status", "mode", "setTemp", "fanSpeed", "locked"))
@@ -71,9 +77,18 @@ R-AUTH-001-1:
   기대: set(처리중) <= set(전.처리중)
   값: sorted(set(처리중) - set(전.처리중))
 R-BATCH-001-1:
-  못씀: 복수 적용 때의 요청값과 허용 장비 목록이 처리 완료 단계까지 남지 않아(명령 기록에 요청 값 없음) 장비마다 요청값으로 바뀌었는지 비교할 수 없음
+  언제: 동작 == "apply" and 전.여러대 and 전.대기값 is not None and bool(전.편집항목) and 전.역할 != "VIEWER" and 전.게이트웨이 and 게이트웨이
+  대상: '[j for j in 전.선택 if j in 장비 and j in 전.장비 and j not in 전.처리중 and j not in 전.재부팅중 and j not in 처리중 and j not in 재부팅중 and j not in 응답없음 and j not in 시험고장 and not 전.장비[j]["errorCode"] and not 장비[j]["errorCode"]
+    and (not 전.장비[j]["locked"] or ("locked" in 전.편집항목 and 전.대기값.get("locked") is False))]'
+  기대: all((abs(장비[i][f] - 전.대기값[f]) < 0.01 if f == "setTemp" else 장비[i][f] == 전.대기값[f]) for f in 전.편집항목 if f in ("status", "mode", "setTemp", "fanSpeed", "locked") and not (전.장비[i]["locked"] and f != "locked")
+    and not (f == "setTemp" and (전.대기값.get("mode") if "mode" in 전.편집항목 else 전.장비[i]["mode"]) in ("FAN", "DRY"))) and (화면갱신대기 or i in 화면_옛값장비 or (("mode-" + str(장비[i]["mode"]).lower()) in 화면_카드꼴.get(i, "")
+    and (장비[i]["mode"] in ("FAN", "DRY") or (str(round(장비[i]["setTemp"] * 1.8 + 32)) + "°F" if 단위 == "F" else str(float(round(장비[i]["setTemp"], 1))) + "°C") in 화면_카드글.get(i, ""))))
+  값: '(i, {f: 장비[i].get(f) for f in 전.편집항목}, 전.대기값)'
 R-BATCH-002-1:
-  못씀: 사전에 동작 목록 이름이 없어 화면 적용을 예약·현장 조작·건물 전체 끄기·그룹 일괄 등 비대상 장비를 정당하게 바꾸는 사건과 가를 수 없음
+  언제: 동작 in ("apply", "apply_nowait")
+  대상: '[j for j in 전.장비 if j in 장비 and j not in 전.선택 and j not in 전.처리중 and j not in 전.재부팅중]'
+  기대: all(장비[i].get(f) == 전.장비[i].get(f) for f in ("status", "mode", "setTemp", "fanSpeed", "locked", "errorCode"))
+  값: '(i, {f: (전.장비[i].get(f), 장비[i].get(f)) for f in ("status", "mode", "setTemp", "fanSpeed", "locked", "errorCode") if 장비[i].get(f) != 전.장비[i].get(f)})'
 R-BATCH-002-2:
   언제: 전.여러대 and 게이트웨이 and 전.게이트웨이 and 동작 not in ("api", "clock_advance") and 전.대기값 is not None and 대기값 is None and 전.대기값.get("id") in 전.장비 and all(c["id"] in 전.선택 for c in 명령 if c["seq"] not in {o["seq"]
     for o in 전.명령})
@@ -271,7 +286,12 @@ R-CMD-003-1:
   기대: all(장비[i][f] == 전.장비[i][f] for f in ("status", "mode", "setTemp", "fanSpeed", "locked"))
   값: '{f: (전.장비[i][f], 장비[i][f]) for f in ("status", "mode", "setTemp", "fanSpeed", "locked") if 장비[i][f] != 전.장비[i][f]}'
 R-CMD-003-2:
-  못씀: 명령 기록에 요청값이 없고 응답한 장비의 처리 완료는 적용 뒤 다른 단계에서 일어나 그때는 대기값도 비어 있어 요청값을 알 수 없음
+  언제: 동작 == "apply" and 전.대기값 is not None and bool(전.편집항목) and 전.역할 != "VIEWER" and 전.게이트웨이 and 게이트웨이 and any(j in 시험고장 for j in 전.선택)
+  대상: '[j for j in 전.선택 if j in 장비 and j in 전.장비 and j not in 전.처리중 and j not in 전.재부팅중 and j not in 처리중 and j not in 재부팅중 and j not in 응답없음 and j not in 시험고장 and not 전.장비[j]["errorCode"] and not 장비[j]["errorCode"]
+    and (not 전.장비[j]["locked"] or ("locked" in 전.편집항목 and 전.대기값.get("locked") is False))]'
+  기대: all((abs(장비[i][f] - 전.대기값[f]) < 0.01 if f == "setTemp" else 장비[i][f] == 전.대기값[f]) for f in 전.편집항목 if f in ("status", "mode", "setTemp", "fanSpeed", "locked") and not (전.장비[i]["locked"] and f != "locked")
+    and not (f == "setTemp" and (전.대기값.get("mode") if "mode" in 전.편집항목 else 전.장비[i]["mode"]) in ("FAN", "DRY")))
+  값: '(i, {f: 장비[i].get(f) for f in 전.편집항목}, 전.대기값)'
 R-CMD-003-3:
   대상: '[찾기(r"(\d+)대 중 (\d+)대가 응답하지 않아 적용되지 않았습니다\((.*)\)", t) for t in 안내 if isinstance(t, str) and 찾기(r"(\d+)대 중 (\d+)대가 응답하지 않아 적용되지 않았습니다\((.*)\)", t)]'
   기대: all(int(i[1]) == len(q) and all(j in 응답없음 for j in q) and int(i[0]) >= int(i[1]) and int(i[0]) == len([c for c in 명령 if c["sent"] == s]) for q in [[j for j in 장비 if 장비[j]["name"] in i[2]]] for s in
@@ -360,7 +380,12 @@ R-GRP-004-1:
     for g in 그룹 if "G:" + g["name"] == 인자["key"]), []))}'
   값: sorted(선택)
 R-GRP-005-1:
-  못씀: 그룹 일괄 켜기·끄기 동작 이름과 인자(그룹·켜기/끄기)가 사전에 없어, 그 동작 뒤인지와 요청값을 알 수 없음.
+  언제: 동작 == "quick_power" and 전.역할 != "VIEWER" and 전.게이트웨이 and 게이트웨이
+  대상: '[j for j in (list(전.장비) if 인자["key"] == "ALL" else [k for k in 전.장비 if not any(k in g["ids"] for g in 전.그룹)] if 인자["key"] == "NG" else next((g["ids"] for g in 전.그룹 if "G:" + g["name"] == 인자["key"]),
+    [])) if j in 장비 and j in 전.장비 and j not in 전.처리중 and j not in 전.재부팅중 and j not in 처리중 and j not in 재부팅중 and j not in 응답없음 and j not in 시험고장 and not 전.장비[j]["errorCode"] and not 장비[j]["errorCode"] and
+    not 전.장비[j]["locked"]]'
+  기대: 장비[i]["status"] == ("OPERATION" if 인자["on"] else "STOP")
+  값: (i, 장비[i]["status"])
 R-GRP-005-2:
   못씀: 그룹 일괄 켜기·끄기 동작 이름과 인자(그룹)가 사전에 없어, 그 동작 뒤인지와 막힐 대상 장비를 알 수 없음.
 R-GRP-005-3:
@@ -395,7 +420,10 @@ R-GRP-006-5:
   기대: (장비[i]['status'], 장비[i].get('errorCode')) == (전.장비[i]['status'], 전.장비[i].get('errorCode')) and (전.게이트웨이 or API['상태'] >= 400)
   값: (장비[i]['status'], 장비[i].get('errorCode'), API['상태'])
 R-GRP-006-6:
-  못씀: 화면의 건물 전체 끄기 버튼 동작 이름(두 번 누름)이 사전에 없어 이 동작 뒤인지 가릴 수 없음(API 쪽은 R-GRP-006-7).
+  언제: 동작 == "building_off" and 전.역할 == "VIEWER"
+  대상: '[j for j in 전.장비 if j in 장비 and j not in 전.처리중]'
+  기대: 장비[i]["status"] == 전.장비[i]["status"] and bool(안내)
+  값: (i, 전.장비[i]["status"], 장비[i]["status"], 안내)
 R-GRP-006-7:
   언제: API is not None and API['방법'] == 'POST' and API['경로'] == '/api/commands' and isinstance(API['본문'], dict) and API['본문'].get('emergency') is True and API['역할'] == 'VIEWER'
   기대: (API['상태'], API['오류코드']) == (403, 'FORBIDDEN') and all(장비[j][f] == 전.장비[j][f] for j in 전.장비 if j in 장비 and j not in 전.처리중 and j not in 전.재부팅중 for f in ('status', 'mode', 'setTemp', 'fanSpeed', 'locked'))
@@ -421,17 +449,27 @@ R-GRP-008-2:
   기대: all(((화면_현황판.get(r) or {}).get('전체') or 0) == sum(((화면_현황판.get(r) or {}).get(c) or 0) for c in 화면_현황판열 if c != '전체') for r in ('운전', '정지', '통신 불가', '에러'))
   값: (화면_현황판열, 화면_현황판)
 R-SCH-001-1:
-  언제: API is not None and API['방법'] == 'POST' and API['경로'] == '/api/schedules' and API['상태'] == 201 and isinstance(API['본문'], dict)
-  기대: all(len(n) == 1 and n[0]['no'] > max([o['no'] for o in 전.예약], default=0) and n[0].get('enabled') is True and (n[0].get('name') or '') == str(API['본문'].get('name') or '').strip() and (n[0].get('set')
-    or {}) == API['본문'].get('set') and set(n[0].get('days') or []) == set(API['본문'].get('days') or []) for n in [[s for s in 예약 if s['no'] not in {o['no'] for o in 전.예약}]])
-  값: '[s for s in 예약 if s[''no''] not in {o[''no''] for o in 전.예약}]'
-  문제: '문법: 허용하지 않은 식 모양: keyword'
+  언제: 동작 == "schedule_create" and 전.역할 != "VIEWER" and len(전.예약) < 20 and 1 <= len(str(인자["name"]).strip()) <= 12 and bool(인자["days"]) and all(isinstance(d, int) and 0 <= d <= 6 for d in 인자["days"]) and
+    isinstance(인자["time_"], str) and 찾기(r"^([01]\d|2[0-3]):([0-5]\d)$", 인자["time_"]) is not None and isinstance(인자["set_"], dict) and bool(인자["set_"]) and all(k in ("status", "mode", "setTemp", "fanSpeed",
+    "locked") for k in 인자["set_"]) and ("setTemp" not in 인자["set_"] or isinstance(인자["set_"]["setTemp"], int) and not isinstance(인자["set_"]["setTemp"], bool) and (61 <= 인자["set_"]["setTemp"] <= 86 if 전.단위
+    == "F" else 16 <= 인자["set_"]["setTemp"] <= 30)) and 인자["set_"].get("mode", "COOL") in ("COOL", "HEAT", "FAN", "DRY", "AUTO") and 인자["set_"].get("fanSpeed", "LOW") in ("LOW", "MED", "HIGH", "AUTO") and
+    인자["set_"].get("status", "STOP") in ("OPERATION", "STOP") and isinstance(인자["set_"].get("locked", False), bool) and (인자["target"] == "ALL" or (인자["target"] == "DEV" and bool(인자["dev_ids"]) and all(j
+    in 전.장비 for j in 인자["dev_ids"])) or (str(인자["target"]).startswith("G:") and any("G:" + g["name"] == 인자["target"] for g in 전.그룹)))
+  대상: '[[x for x in 예약 if x["no"] not in {o["no"] for o in 전.예약}]]'
+  기대: len(i) == 1 and i[0]["no"] > max([o["no"] for o in 전.예약], default=0) and i[0]["name"] == str(인자["name"]).strip() and sorted(i[0]["days"]) == sorted(set(인자["days"])) and i[0]["minute"] == int(인자["time_"][:2])
+    * 60 + int(인자["time_"][3:5]) and isinstance(i[0].get("set"), dict) and set(i[0]["set"]) == set(인자["set_"]) and all(i[0]["set"][k] == (round((v - 32) / 1.8) if k == "setTemp" and 전.단위 == "F" else v)
+    for k, v in 인자["set_"].items()) and (i[0]["target"] == "ALL" if 인자["target"] == "ALL" else str(i[0]["target"]).startswith("D:") if 인자["target"] == "DEV" else i[0]["target"] == 인자["target"]) and i[0]["enabled"]
+    is True
+  값: (i, 인자)
 R-SCH-001-3:
   기대: len([r for r in 화면_오늘목록 if '예약 없음' not in r]) == len([s for s in 예약 if 시계['day'] in (s.get('days') or [])]) and all(any((s.get('name') or '') in r and (('(꺼 둠)' in r) == (not s.get('enabled'))) for
     r in 화면_오늘목록) for s in 예약 if 시계['day'] in (s.get('days') or []))
   값: (화면_오늘목록, [(s.get('name'), s.get('enabled')) for s in 예약 if 시계['day'] in (s.get('days') or [])])
 R-SCH-001-4:
-  못씀: °F 화면에서 예약을 만드는 동작의 이름과 입력한 °F 값을 나타내는 낱말이 사전에 없어 환산 결과를 견줄 수 없음.
+  언제: 동작 == "schedule_create" and 전.단위 == "F" and isinstance(인자["set_"], dict) and "setTemp" in 인자["set_"]
+  기대: (all(x["set"].get("setTemp") == round((인자["set_"]["setTemp"] - 32) / 1.8) for x in 예약 if x["no"] not in {o["no"] for o in 전.예약} and isinstance(x.get("set"), dict)) and all("°F" not in str(h.get("detail",
+    "")) for h in 새이력)) if isinstance(인자["set_"]["setTemp"], int) and not isinstance(인자["set_"]["setTemp"], bool) and 61 <= 인자["set_"]["setTemp"] <= 86 else (예약 == 전.예약 and bool(안내))
+  값: (인자["set_"].get("setTemp"), [x.get("set") for x in 예약 if x["no"] not in {o["no"] for o in 전.예약}], 안내)
 R-SCH-001-5:
   못씀: 새로고침 동작의 이름이 사전에 없어 새로고침 전후를 가려 견줄 수 없음.
 R-SCH-001-6:
@@ -595,9 +633,11 @@ R-HIST-001-2:
   기대: all(장비[i][f] == 전.장비[i][f] for f in ('status', 'mode', 'setTemp', 'fanSpeed', 'locked') if f != 'status' or (게이트웨이 == 전.게이트웨이 and bool(장비[i]['errorCode']) == bool(전.장비[i]['errorCode'])))
   값: '(i, {f: (전.장비[i][f], 장비[i][f]) for f in (''status'', ''mode'', ''setTemp'', ''fanSpeed'', ''locked'')})'
 R-HIST-002-3:
-  못씀: 새로고침 동작을 가리키는 동작 이름이나 낱말이 사전에 없어, 새로고침 앞뒤를 견줄 때를 언제 칸으로 가릴 수 없음.
+  언제: 동작 == "refresh" and not 전.처리중 and not 전.재부팅중
+  기대: 이력길이 == 전.이력길이 and [h["n"] for h in 이력끝] == [h["n"] for h in 전.이력끝]
+  값: (전.이력길이, 이력길이, [h["n"] for h in 이력끝][-3:])
 R-HIST-003-1:
-  못씀: 화면 이력 목록과 이력 거르기 조건(종류·장비)을 나타내는 낱말이 사전에 없어 화면 목록과 내부 이력을 견줄 수 없음.
+  못씀: 거른 뒤 화면에 보이는 이력 목록을 담은 낱말이 사전에 없어 화면과 내부 이력을 견줄 수 없음
 R-LOCAL-001-1:
   못씀: 사전에 현장 리모컨 조작 동작의 이름·인자(설정 온도·전원 중 무엇을 했는지)가 없어 반영되어야 할 때와 기대 값을 정할 수 없음.
 R-LOCAL-001-2:
@@ -622,11 +662,6 @@ R-LOCAL-003-1:
   언제: 전.대기값 is not None and any(j in 장비 and j in 전.장비 and (장비[j]['setTemp'] != 전.장비[j]['setTemp'] or 장비[j]['status'] != 전.장비[j]['status']) and any(h.get('type') == '현장' and h.get('device') == 장비[j]['name']
     and '무시' not in h.get('detail', '') for h in 새이력) for j in 전.선택)
   기대: (대기값 is None or (대기값.get('id') in 장비 and all(대기값.get(k) == 장비[대기값['id']][k] for k in ('status', 'setTemp', 'mode', 'fanSpeed', 'locked')))) and any('다시 불러' in a for a in 안내)
-  값: (대기값, 안내)
-R-LOCAL-003-3:
-  언제: 전.대기값 is None and any(j in 장비 and j in 전.장비 and (장비[j]['setTemp'] != 전.장비[j]['setTemp'] or 장비[j]['status'] != 전.장비[j]['status']) and any(h.get('type') == '현장' and h.get('device') == 장비[j]['name']
-    and '무시' not in h.get('detail', '') for h in 새이력) for j in 전.선택)
-  기대: (대기값 is None or (대기값.get('id') in 장비 and all(대기값.get(k) == 장비[대기값['id']][k] for k in ('status', 'setTemp', 'mode', 'fanSpeed', 'locked')))) and not any('다시 불러' in a for a in 안내)
   값: (대기값, 안내)
 R-LOCAL-004-1:
   못씀: 재부팅이 시작된 시각과 끝난 시각을 담은 낱말이 사전에 없어 2.0~2.2초 걸렸는지 잴 수 없음(배지 일치는 R-LOCAL-004-2가 봄).
@@ -687,7 +722,7 @@ R-API-002-5:
   기대: (API['상태'], API['오류코드']) == (409, 'NOTHING_ACCEPTED') and all(장비[j][k] == 전.장비[j][k] for j in API['본문']['deviceIds'] if j in 장비 and j not in 요청때_바쁨 for k in API['본문']['set'])
   값: (API['상태'], API['오류코드'])
 R-API-003-2:
-  못씀: 명령 결과 응답 본문의 모양(명령 상태·장비별 result 칸)과 API 명령 번호를 명령 기록(seq)과 잇는 방법이 사전에 없어 결과와 실제 값 변화를 견줄 수 없음.
+  못씀: 명령 결과 응답의 모양과 명령마다 요청한 값·처음 거부된 장비 목록을 담은 낱말이 없어 DONE·PARTIAL·FAILED를 실제 값 변화와 견줄 수 없음
 R-API-004-1:
   언제: API is not None and API['방법'] == 'GET' and API['상태'] == 200 and (API['경로'] == '/api/devices' or 찾기(r'^/api/devices/\d+$', API['경로']) is not None) and 찾기(r'[?&]unit=F', API['주소']) is None
   대상: '[x for x in (API[''응답''] if isinstance(API[''응답''], list) else (API[''응답''].get(''devices'') if ''devices'' in API[''응답''] else [API[''응답'']]) if isinstance(API[''응답''], dict) else []) if isinstance(x,
@@ -733,26 +768,31 @@ R-API-004-7:
   기대: (API["상태"], API["오류코드"]) == (400, "BAD_REQUEST") and (PATCH장비 is None or PATCH장비 in 전.처리중 or 장비[PATCH장비]["setTemp"] == 전.장비[PATCH장비]["setTemp"]) and (API["경로"] != "/api/schedules" or len(예약) == len(전.예약))
   값: (API["상태"], API["오류코드"])
 R-SRV-001-1:
-  못씀: 서버 모드 여부와 다른 화면에서 본 값을 가리키는 낱말이 사전에 없어 한 화면의 조작이 다른 화면·API에 같게 보이는지 견줄 수 없음.
+  못씀: 서버 모드 여부와 다른 화면에서 본 값을 담은 낱말이 없어 한 화면의 조작이 다른 화면·API에 보이는지 판정할 수 없음
 R-SRV-002-1:
-  못씀: 같은 장비에 동시에 보낸 20개 요청의 응답을 함께 담는 낱말이 없고 API 낱말은 요청 하나만 담아 202 1개·409 19개를 셀 수 없음.
+  못씀: 동작 목록에 같은 장비로 동시에 요청 20개를 보내는 동작이 없고, 한 단계에는 API 요청 하나만 담겨 동시 응답 수를 셀 수 없음
 R-SRV-003-1:
-  못씀: 동시에 보낸 10개 그룹 만들기 요청의 응답을 함께 담는 낱말이 없어 201 1개·409 나머지를 셀 수 없음.
+  못씀: 동작 목록에 같은 이름의 그룹 만들기 요청 10개를 동시에 보내는 동작이 없어 동시 요청의 응답 수를 셀 수 없음
 R-SRV-003-2:
   기대: len([g["name"] for g in 그룹]) == len({g["name"] for g in 그룹})
   값: '[g["name"] for g in 그룹]'
 R-UI-001-1:
-  못씀: render_pending 표시와 그 표시가 켜져 있던 시간을 담는 낱말이 사전에 없음.
+  못씀: 화면 갱신 대기 표시가 켜지고 꺼진 시각을 담은 낱말이 없어, 켜져 있던 시간을 잴 수 없음(한 순간의 참거짓만 있음)
 R-UI-001-2:
-  못씀: render_pending 표시를 담는 낱말이 사전에 없어 화면·내부 값이 다른 동안 표시가 켜져 있는지 볼 수 없음.
+  대상: '[j for j in 장비 if 게이트웨이 and j in 화면_카드꼴 and j in 화면_카드글 and j not in 처리중 and j not in 재부팅중 and not 장비[j]["errorCode"]]'
+  기대: 화면갱신대기 or i in 화면_옛값장비 or (("mode-" + str(장비[i]["mode"]).lower()) in 화면_카드꼴[i] and (장비[i]["mode"] in ("FAN", "DRY") or (str(round(장비[i]["setTemp"] * 1.8 + 32)) + "°F" if 단위 == "F" else str(float(round(장비[i]["setTemp"],
+    1))) + "°C") in 화면_카드글[i]))
+  값: (i, 장비[i]["mode"], 장비[i]["setTemp"], 화면_카드꼴[i], 화면_카드글[i])
 R-AUTH-001-V2-1:
   언제: 전.역할 == "VIEWER" and 역할 == "VIEWER" and (API is None or API["역할"] == "VIEWER")
   기대: sorted([(g["name"], sorted(g["ids"])) for g in 그룹]) == sorted([(g["name"], sorted(g["ids"])) for g in 전.그룹])
   값: '[(g["name"], g["ids"]) for g in 그룹]'
 R-PERSIST-001-V2-1:
-  못씀: 새로고침 동작 이름이 사전에 없어 새로고침 전후 그룹·카드 그룹 이름을 견줄 때를 가릴 수 없음.
+  언제: 동작 == "refresh"
+  기대: 그룹 == 전.그룹 and 화면_그룹표시 == 전.화면_그룹표시 and 화면_그룹목록 == 전.화면_그룹목록
+  값: (그룹, 화면_그룹표시, 화면_그룹목록)
 R-PERSIST-001-V2-2:
-  못씀: 서버 모드 여부와 새로고침 동작, 서버 GET으로 본 값을 담는 낱말이 사전에 없음.
+  못씀: 서버 모드 여부와 같은 단계에서 GET API로 본 서버 상태를 담은 낱말이 없어 새로고침 뒤 화면을 서버 상태와 견줄 수 없음
 R-OVERVIEW-001-V2-1:
   언제: 게이트웨이 and not 화면_옛값장비 and bool(화면_요약) and 찾기(r"(\d+)", str(화면_요약.get("run"))) is not None and 찾기(r"(\d+)", str(화면_요약.get("stop"))) is not None
   기대: int(찾기(r"(\d+)", str(화면_요약["run"]))[0]) + int(찾기(r"(\d+)", str(화면_요약["stop"]))[0]) + len(상태칸["에러"]) == len(장비)

@@ -90,13 +90,13 @@ def V2_DESCRIBE(a: dict) -> dict:
     who = (f" (권한 {a.get('role')})" if a.get("role") else "")
     return {
         "apply_nowait": lambda: "'적용' 버튼을 누르고 처리가 끝나기 전에 다음 동작을 한다",
-        "group_create": lambda: f"그룹 '{a.get('name')}'을 장비 {', '.join(str(i) for i in a.get('dev_ids') or []) or '없이'}로 만든다",
-        "group_delete": lambda: f"그룹 '{a.get('name')}'을 지운다",
+        "group_create": lambda: f"'{a.get('name')}' 그룹을 만든다(장비 {', '.join(str(i) for i in a.get('dev_ids') or []) or '없음'})",
+        "group_delete": lambda: f"'{a.get('name')}' 그룹을 지운다",
         "pick_state": lambda: f"현황판에서 {_target_text(a.get('key', ''), [])}의 '{st.get(a.get('state'), a.get('state'))}' 칸을 눌러 장비를 고른다",
-        "quick_power": lambda: f"현황판에서 {_target_text(a.get('key', ''), [])}을 바로 {'켠다' if a.get('on') else '끈다'}",
+        "quick_power": lambda: f"현황판에서 {_target_text(a.get('key', ''), [])}의 장비를 바로 {'켠다' if a.get('on') else '끈다'}",
         "building_off": lambda: "현황판에서 '건물 전체 끄기'를 두 번 눌러 확인한다",
         "state_filter": lambda: f"상태 필터를 '{a.get('value') or '전체'}'로 고른다",
-        "schedule_create": lambda: (f"예약 '{a.get('name')}'을 만든다: {'·'.join(DAYS[d] for d in a.get('days') or [])}요일 {a.get('time_')}, "
+        "schedule_create": lambda: (f"'{a.get('name')}' 예약을 만든다: {'·'.join(DAYS[d] for d in a.get('days') or [])}요일 {a.get('time_')}, "
                                     f"대상 {_target_text(a.get('target', ''), a.get('dev_ids'))}, {set_text(a.get('set_'))}"),
         "schedule_toggle": lambda: f"예약 {a.get('no')}번을 켜거나 끈다",
         "schedule_delete": lambda: f"예약 {a.get('no')}번을 지운다",

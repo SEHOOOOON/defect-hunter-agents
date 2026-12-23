@@ -15,7 +15,7 @@ import jsonschema
 import yaml
 
 from hunter import charters as charter_lib
-from hunter import charters_v2, claude_runner, engine, probes, semantic
+from hunter import charters_v2, claude_runner, engine, patrol, probes, semantic
 from hunter.explore import ALL_CELLS, UNREACHABLE, Explorer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,7 +68,8 @@ def rule_summary(rules: list[dict]) -> str:
     return "\n".join(L)
 
 
-def designer_input(ex: Explorer, rules: list[dict], round_no: int, budget_left: int, prefix: str) -> str:
+def designer_input(ex: Explorer, rules: list[dict], round_no: int, budget_left: int, prefix: str, more: dict | None = None) -> str:
+    """more: 피드백(D-184, patrol.feedback). 없으면 입력이 예전과 글자까지 같음."""
     s = ex.summary()
     cov = ex.coverage()
     v2 = engine.is_v2(str(ex.target))
@@ -82,6 +83,7 @@ def designer_input(ex: Explorer, rules: list[dict], round_no: int, budget_left: 
         "실행 오류 예": [e["error"] for e in ex.exec_errors[-5:]],
         "지난 차터(최근 10개)": s["charters"],
         "지난 관계 가설(되풀이하지 말 것)": [{k: r.get(k) for k in ("relation_id", "hypothesis", "result")} for r in ex.relations[-10:]],
+        **(more or {}),
     }
     rs = rule_summary(rules) + (("\n" + rule_summary(engine.rules_v2())) if v2 else "")
     v2cells = ("\n\nv2 칸 이름: 'v2 기능×조건' (v2 기능: " + "·".join(charters_v2.FEATURES) + ", 조건: " + "·".join(charters_v2.CONDS) + ")") if v2 else ""
@@ -124,9 +126,11 @@ MIN_LEFT_FOR_DESIGNER = 50
 
 
 def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log, seed: int = 0,
-              base: list[dict] | None = None, probes_first: list[dict] | None = None, free: bool = True) -> tuple[list, list, str]:
+              base: list[dict] | None = None, probes_first: list[dict] | None = None, free: bool = True,
+              reach=None, wide: bool = False, feedback: bool = False, goal: bool = False) -> tuple[list, list, str]:
     """(AI 호출 기록, 라운드 기록, 멈춘 이유). base는 첫 라운드 차터(기본: 체계적 한 바퀴, 시험에서만 바꿈).
     v2 판이면 AI 몫을 탐색 설계관(규칙 기반)과 규칙 밖 탐색관(규칙 없이, D-117)이 반씩 씀: 라운드마다 지금까지 덜 누른 쪽을 부름.
+    reach(patrol.watcher)·wide·feedback·goal은 균형 순찰(D-184)이고 기본은 꺼짐 = 예전과 같음.
     규칙 밖 탐색관 객체는 ex.free에 남겨 실행 끝에 마지막 검토·재현을 함(hunter/run.py)."""
     calls, rounds = [], []
     from hunter import free_hunt
@@ -149,6 +153,18 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
         ex.run_relations(probes_first)
         rr = ex.relations[r0:]
         log(f"  비교 틀 묶음(프로그램): {len(rr)}개(어긋남 {sum(x.get('result') == '어긋남' for x in rr)}) · 누르기 {ex.n_actions - n0}번")
+    if wide:
+        n0 = ex.n_actions
+        rounds.append({"round": 1, "source": "넓게(코드)", "charters": 0, "used": patrol.wide(ex, reach, seed, log), "actions": ex.n_actions - n0})
+    if goal:
+        n0 = ex.n_actions
+        gcalls, gres = patrol.goals(ex, reach, int(patrol.SHARE["목적지"] * budget), log)
+        calls += gcalls
+        rounds.append({"round": 1, "source": "목적지 계획관", "charters": 0, "actions": ex.n_actions - n0, **gres})
+        if gres["failed"]:   # 탐색에 쓰는 호출의 실패는 실행 실패(분석 계획 v2 4절) → AI를 더 부르지 않음
+            return calls, rounds, "목적지 계획관 호출 실패(이 실행은 실패로 셈 — AI를 더 부르지 않음)"
+    free_cap = int(patrol.SHARE["자유"] * budget) if goal else budget
+    last_trace: list[dict] = []   # 바로 앞 탐색 설계관 라운드에서 실제로 돈 것
     no_new = 0
     stopped = "라운드 상한"
     # 2026-12-06 보완(탐색·AI 점검): 탐색에 쓰는 호출이 (다시 부른 뒤에도) 실패하면 그 실행은 이미 '실패'(분석 계획 v2 4절)이므로
@@ -172,10 +188,10 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
         if r > 2 and left < MIN_LEFT_FOR_DESIGNER:
             stopped = f"예산 다 씀(남은 {left}동작은 탐색 설계관을 다시 부르기엔 적음)"
             break
-        if fh is not None and not fh.exhausted and used["free"] < used["designer"]:
+        if fh is not None and not fh.exhausted and used["free"] < min(used["designer"], free_cap):
             # 규칙 밖 탐색관 라운드(D-117): 아직 안 본 화면 변화 묶음 검토(공통 앞부분 포함 모든 단계) + 자기 탐색 계획
             n0, d0, k0 = ex.n_actions, len(ex.dropped), len(fh.kept)
-            share = max(MIN_LEFT_FOR_DESIGNER, min(left, used["designer"] - used["free"] + 100))
+            share = max(MIN_LEFT_FOR_DESIGNER, min(left, used["designer"] - used["free"] + 100, free_cap - used["free"]))
             chs = fh.review(r, f"요청함 — 차터 ID 접두어 CH-F{r}, 이번에 쓸 동작 약 {share}번(남은 예산 {left})")
             calls += fh.calls[fh.taken:]
             fh.taken = len(fh.calls)
@@ -197,7 +213,8 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
             log(f"  {r}회차(AI 규칙 밖 탐색관): 화면 변화 묶음 누계 {len(fh.shown)}개 검토 · 의심 {len(fh.kept) - k0}개 · 탐색 계획 {len(chs)}개 · "
                 f"누르기 {got}번 · 목록 밖이라 버린 동작 {len(ex.dropped) - d0}개 · 결함 같은 곳 누계 {len(ex.candidates)}군데")
             continue
-        out, clog = claude_runner.call("탐색 설계관", prompt, designer_input(ex, rules, r, left, f"CH-A{r}"),
+        more = patrol.feedback(reach, last_trace) if feedback else None
+        out, clog = claude_runner.call("탐색 설계관", prompt, designer_input(ex, rules, r, left, f"CH-A{r}", more),
                                        schema, max_turns=2)
         calls += clog["calls"]
         chs = out.get("charters") if isinstance(out, dict) else None
@@ -221,8 +238,9 @@ def ai_rounds(ex: Explorer, rules: list[dict], budget: int, max_rounds: int, log
             log(f"    탐색 설계관 출력이 스키마와 다름(목록 밖 단계는 버리고 실행): {str(e).splitlines()[0][:100]}")
         chs = [c for c in chs if isinstance(c, dict) and isinstance(c.get("steps"), list)]
         before = sum(1 for c in CELLS if ex.cells[c])
-        n0, d0, r0 = ex.n_actions, len(ex.dropped), len(ex.relations)
+        n0, d0, r0, tr0 = ex.n_actions, len(ex.dropped), len(ex.relations), len(ex.trace)
         ex.run_charters(chs)
+        last_trace = ex.trace[tr0:]
         ex.run_relations(out.get("relations") or [])  # 관계 가설(D-41)
         fams = [x for x in (out.get("families") or []) if isinstance(x, dict)][:6]  # 위험 가설을 코드가 펼침(D-51)
         frnd = __import__("random").Random(seed * 100 + r)

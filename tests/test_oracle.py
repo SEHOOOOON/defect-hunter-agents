@@ -115,11 +115,11 @@ def test_선택하지_않은_장비가_바뀌면_BATCH_002_1():
     assert [x for x in v if x[0] == "R-BATCH-002-1" and x[1] == 6]
 
 
-def test_화씨_더하기_1은_화면값_기준():
+def test_화씨_더하기_1은_정수_섭씨로_한_칸():
     b = internal(unit="F")  # 24°C = 75.2°F → 화면 75°F
-    a = internal(unit="F", pending={"setTemp": (76 - 32) * 5 / 9})
+    a = internal(unit="F", pending={"setTemp": 25})  # 76°F → 24.4°C → 같은 24라 한 칸 더
     assert oracle.transition_checks(step("temp_up", b, a), oracle.Ctx()) == []
-    wrong = internal(unit="F", pending={"setTemp": 25})  # 1°C(=1.8°F) 올림
+    wrong = internal(unit="F", pending={"setTemp": (76 - 32) * 5 / 9})  # 소수 °C(D-180으로 버그)
     assert "R-TEMP-002-4" in rules_of(oracle.transition_checks(step("temp_up", b, wrong), oracle.Ctx()))
 
 
@@ -199,3 +199,16 @@ def test_전이_검사가_멈춰도_누른_값_기억은_갱신됨():
     oracle.evaluate(oracle.load_rules(), st, ctx)
     assert any(e.startswith("전이") for e in ctx.errors)  # 전이 검사가 실제로 멈췄고
     assert ctx.pressed == {"mode"}  # 그래도 기억은 갱신됨
+
+
+def test_API_장비_수는_그_사이_끝난_명령만큼만_달라도_됨():
+    """12-23: 켜기를 보내고 곧바로 GET /api/status를 부르면 응답(운전 0)과 0.2초 뒤 화면(운전 1)이 달라 잘못 신고했음."""
+    from hunter import oracle_v2
+    off, on = [{"internal": {"devices": [dev(1, status=x), dev(2)], "v2": {}}} for x in ("STOP", "OPERATION")]
+    said = lambda run, b, a: oracle_v2._api_more("GET", "/api/status", None, "ADMIN", 200, {"counts": {"run": run, "stop": 2 - run, "off": 0, "err": 0}}, b, a, {})  # noqa: E731
+    assert said(0, off, on) == [] and said(1, off, on) == []          # 그 사이 한 대가 켜짐: 앞 수도 뒤 수도 맞음
+    assert said(0, on, on)[0][0] == "R-API-004-2"                      # 바뀐 것이 없는데 다르면 여전히 위반
+    assert said(2, off, on) and said(2, off, off)                      # 한 대만 바뀌었는데 두 대가 켜졌다고 하면 위반
+    bad = {"internal": {"devices": [dev(1, status="OPERATION"), dev(2, status="ERROR", errorCode="CH05")], "v2": {}}}
+    was = {"internal": {"devices": [dev(1), dev(2, status="ERROR", errorCode="CH05")], "v2": {}}}
+    assert said(1, was, bad)                                           # 다른 장비가 막 켜졌다고 오류를 정지로 센 것까지 봐주지는 않음

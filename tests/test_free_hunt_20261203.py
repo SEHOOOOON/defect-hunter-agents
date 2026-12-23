@@ -124,3 +124,21 @@ def test_history_popup_rows_in_map():
     r2 = _rec(2, "hist_filter", a, a, args={"type_": "알람", "device": ""})
     r2["hist_rows"] = []
     assert "이력 화면(비었음)" in screen_map.shape(r2)[1]   # 빈 결과는 다른 묶음
+
+
+def test_citation_check_sees_what_ai_saw_in_api_answer():
+    """AI에게 보여 준 API 응답·페이지 오류를 인용하면 남고, 지어낸 인용은 버려짐(U-49, 2026-12-22)."""
+    fh = free_hunt.FreeHunter.__new__(free_hunt.FreeHunter)
+    fh.kept, fh.dropped = [], []
+    a = _scr()
+    rec = _rec(8, "api", a, a, args={"method": "PATCH", "path": "/api/devices/3", "body": {"setTemp": 22}, "role": None})
+    rec["api"] = {"status": 200, "response": {"applied": True, "ignoredFields": ["status", "mode"], "note": "가" * 300, "tail": "끝에 있는 값"}}
+    rec["page_errors"] = ["TypeError: x is undefined"]
+    groups, _ = screen_map.build([rec])
+    it = lambda q: {"map_id": groups[0]["map_id"], "evidence_id": rec["id"], "symptom": "wrong_text", "quote": q,
+                    "expectation": "기대", "reason": "이유", "question_key": q}
+    shown = [x for x in groups[0]["예시"][0]["차이"] if x.startswith("API 응답")][0]
+    good = ['"ignoredFields": ["status", "mode"]', "API 응답: 200", "끝에 있는 값", "x is undefined", shown]   # shown: 줄여서 '…'로 끝난 줄 그대로
+    bad = ['"ignoredFields": ["locked"]', "API 응답: 409", "명령을 보냈습니다"]
+    fh._check([it(q) for q in good + bad], groups, {rec["id"]: rec})
+    assert [x["quote"] for x in fh.kept] == good[:-1] + [shown.rstrip("…")] and [x["quote"] for x in fh.dropped] == bad

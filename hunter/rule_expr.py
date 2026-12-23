@@ -14,7 +14,8 @@ FUNCS = {"len": len, "all": all, "any": any, "set": set, "sorted": sorted, "min"
          "round": round, "next": next, "zip": zip, "list": list, "int": int, "str": str, "isinstance": isinstance,
          "dict": dict, "tuple": tuple, "range": lambda *a: range(*a) if max(map(abs, a)) <= 10**5 else range(0), "bool": bool,
          "float": float,
-         "찾기": lambda pat, s: (lambda m: list(m.groups()) if m else None)(re.search(pat, str(s)))}   # 글에서 정규식 묶음 뽑기(없으면 None)
+         "찾기": lambda pat, s: (lambda m: list(m.groups()) if m else None)(re.search(pat, str(s))),   # 글에서 정규식 묶음 뽑기(없으면 None)
+         "받침": lambda s: (ord(str(s)[-1]) - 44032) % 28 if str(s) and "가" <= str(s)[-1] <= "힣" else 0}   # 마지막 글자의 받침 번호(0 없음, 8 ㄹ)
 _OK = (ast.Expression, ast.BoolOp, ast.BinOp, ast.UnaryOp, ast.Compare, ast.IfExp, ast.Call, ast.Constant, ast.Name, ast.Load,
        ast.Subscript, ast.Slice, ast.Attribute, ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.GeneratorExp,
        ast.DictComp, ast.comprehension, ast.Store, ast.And, ast.Or, ast.Not, ast.USub, ast.Add, ast.Sub, ast.Mult, ast.Div,
@@ -63,8 +64,10 @@ class Card:
         env = {**FUNCS, **env}
         if "언제" in self.code and not self._ev("언제", env):
             return []
+        targets = list(self._ev("대상", env)) if "대상" in self.code else [None]
+        self.fired = getattr(self, "fired", 0) + bool(targets)   # 검사가 실제로 돈 단계 수(12-20 D-182: 못 잡은 까닭이 '상황이 안 생김'인지 '돌았는데 통과'인지 가리려고)
         out = []
-        for i in (self._ev("대상", env) if "대상" in self.code else [None]):
+        for i in targets:
             e = {**env, "i": i}
             if not self._ev("기대", e):
                 out.append((self.id, i, self.spec["기대"], self._ev("값", e) if "값" in self.code else None))

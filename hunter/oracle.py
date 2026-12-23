@@ -236,18 +236,16 @@ def transition_checks(step: dict, ctx: Ctx) -> list[tuple]:
             out.append(("R-MODE-002-2", ai["pending"].get("id"), "setTemp", bi["pending"].get("setTemp"),
                         ai["pending"].get("setTemp"), "모드를 바꿔도 설정 온도는 유지(Q14, P1 M-4)"))
     if name in ("temp_up", "temp_down") and bi["unit"] == "F" and bi["pending"].get("mode") in TEMP_MODES:
-        # Q2: 화면의 화씨 값(정수)이 1°F 바뀌고, 내부는 그 화씨 값을 섭씨로 환산해 저장(예 74°F → 23.33…°C)
-        delta = 1 if name == "temp_up" else -1
-        fb, fa = f_of(bi["pending"]["setTemp"]), f_of(ai["pending"]["setTemp"])
-        shown = jsround(fb) + delta
-        want = float(shown) if 61 <= shown <= 86 else fb
-        refd = bdev.get(bi["pending"].get("id"))
-        back = refd is not None and isinstance(refd.get("setTemp"), (int, float)) and jsround(f_of(refd["setTemp"])) == shown
-        if back:  # 사람 해석 Q23: +1 뒤 −1처럼 처음 값의 화씨로 돌아오면 내부 값도 처음 값
-            if abs(ai["pending"]["setTemp"] - refd["setTemp"]) > 1e-6:
-                out.append(("R-TEMP-002-4", refd["id"], "setTemp", refd["setTemp"], ai["pending"]["setTemp"], "화씨 +1 뒤 −1이면 처음 값(Q23)"))
-        elif abs(fa - want) > 0.05:
-            out.append(("R-TEMP-002-4", ai["pending"].get("id"), "setTemp", f"{want:.1f}°F", f"{fa:.1f}°F", "화씨 ±1은 1°F씩(Q2)"))
+        # D-180-결정4 ①(v3부터 옛 답 Q2를 대신함): 장비는 정수 °C만 받음. 1°F 옮긴 값에 가장 가까운 정수 °C, 지금과 같은 정수면 한 칸 더
+        delta, t = (1 if name == "temp_up" else -1), bi["pending"]["setTemp"]
+        shown = jsround(f_of(t)) + delta
+        want = jsround((shown - 32) / 1.8)
+        if want == jsround(t):
+            want += delta
+        if not (61 <= shown <= 86 and 16 <= want <= 30):
+            want = t
+        if abs(ai["pending"]["setTemp"] - want) > 1e-6:
+            out.append(("R-TEMP-002-4", ai["pending"].get("id"), "setTemp", want, ai["pending"]["setTemp"], "화씨 ±1은 정수 °C로 한 칸(D-180)"))
     if name == "select_card":
         x = int(args["dev_id"])
         if not bi["multi"]:

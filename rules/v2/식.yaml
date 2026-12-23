@@ -2,7 +2,9 @@
 # 칸: 언제(참거짓, 선택) · 대상(목록, 각 항목이 i, 선택) · 기대(참거짓) · 값(위반 때 보여 줄 실제 값, 선택)
 # 12-19: 식 모양을 정하려고 작업 세션이 상태만 보는 카드 9장을 손으로 씀(나머지는 카드 글만 보는 AI가 초안).
 R-GRP-001-1:
-  기대: len([j for g in 그룹 for j in g["ids"]]) == len({j for g in 그룹 for j in g["ids"]})
+  고친 까닭: (12-22 관찰 넓히기, 결함 없는 판 3기록·망가뜨려 보기·콕 집어 확인, 켜짐 20743→20743, 위반·계산 오류 0) 장비의 그룹 값(API 응답의 group)이 그룹 목록과 맞는지를 보지 않았음
+  기대: (len([j for g in 그룹 for j in g["ids"]]) == len({j for g in 그룹 for j in g["ids"]})) and (API is None or API["방법"] != "GET" or API["상태"] != 200 or 찾기(r"^/api/devices(/\d+)?$", API["경로"]) is None or all(d.get("group") == next((g["name"] for g in 그룹 if d["id"] in g["ids"]), None) for d in (API["응답"]["items"] if "items" in API["응답"] else [API["응답"]])))
+  값: (그룹, API and API["주소"])
 R-GRP-001-5:
   대상: "[j for j in 화면_그룹표시 if j in 장비]"
   기대: (화면_그룹표시[i] or None) == next((g["name"] for g in 그룹 if i in g["ids"]), None)
@@ -12,25 +14,32 @@ R-CMD-004-1:
   기대: ("응답 없음" in 화면_배지[i]) == (i in 응답없음 and i not in 처리중)
   값: 화면_배지[i]
 R-LOCAL-004-2:
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 20743→20743 위반·계산 오류 늘지 않음, 망가뜨려 보기 3401번 중 새 것만 잡음 2·옛 것만 잡음 0) 1: 현황판의 정지·통신 불가·에러 줄을 보지 않음 → 전체 열 모든 줄을 상태칸과 견줌 / 1: 재부팅 중 내부 status가 재부팅 전 그대로인지 보지 않음 → 재부팅 중인 장비는 이 단계에서 status가 바뀌면 안 됨(게이트웨이·오류·처리 중 변화는 뺌) / 확실하지 않음: 카드의 운전 상태 표시(화면_카드꼴의 class)는 OPERATION의 표시 글이 정해지지 않아 보지 않음'
   대상: 화면_배지
-  기대: ("재부팅 중" in 화면_배지[i]) == (i in 재부팅중)
-  값: 화면_배지[i]
+  기대: ("재부팅 중" in 화면_배지[i]) == (i in 재부팅중) and (not 재부팅중 or 화면갱신대기 or bool(화면_옛값장비) or all((화면_현황판.get(row) or {}).get("전체") == len(상태칸[row]) for row in 상태칸)) and not (i in 장비 and i in 전.장비 and i in 전.재부팅중 and i in 재부팅중 and 전.게이트웨이 and 게이트웨이 and i not in 전.처리중 and (장비[i]["errorCode"] or None) == (전.장비[i]["errorCode"] or None) and 장비[i]["status"] != 전.장비[i]["status"])
+  값: (화면_배지[i], 화면_현황판, 장비[i]["status"] if i in 장비 else None)
 R-HIST-002-1:
   기대: all(y["n"] == x["n"] + 1 for x, y in zip(이력끝, 이력끝[1:]))
 R-HIST-002-2:
-  기대: 이력길이 <= 500
-  값: 이력길이
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 20743→20743 위반·계산 오류 늘지 않음, 망가뜨려 보기 3406번 중 새 것만 잡음 0·옛 것만 잡음 0) 1: ''가장 작은 n부터 지움''을 보지 않음 — 새 이력이 남아 있는지, 가득 찬 뒤 너무 많이 지우지 않는지 봄'
+  기대: 이력길이 <= 500 and (전.이력길이 < 500 or 이력길이 == 500) and (not 새이력 or not 이력끝 or 이력끝[-1]['n'] >= max(h['n'] for h in 새이력))
+  값: (전.이력길이, 이력길이, [h['n'] for h in 이력끝][-3:])
 R-TEMP-001-V2-2:
   대상: 예약
   기대: (i.get("set") or {}).get("setTemp") is None or isinstance(i["set"]["setTemp"], int) and 16 <= i["set"]["setTemp"] <= 30
 R-GRP-002-3:
-  기대: len([r for r in 화면_그룹목록 if "그룹 없음" not in r]) == len(그룹) and all(any(g["name"] in r and str(len(g["ids"])) + "대" in r for r in 화면_그룹목록) for g in 그룹)
+  고친 까닭: (12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 20743→20743 위반·계산 오류 늘지 않음, 망가뜨려 보기 3428번 중 새 것만 잡음 0·옛 것만 잡음 0) 1. note의 '장비 이름은 ids에 해당하는 name'을 보지 않음(이름과 대수만 봄)
+  기대: len([r for r in 화면_그룹목록 if "그룹 없음" not in r]) == len(그룹) and all(any(g["name"] in r and str(len(g["ids"])) + "대" in r and all(장비[j]["name"] in r for j in g["ids"] if j in 장비) for r in 화면_그룹목록) for g in 그룹)
 R-SCH-001-2:
-  기대: len([r for r in 화면_예약목록 if "예약 없음" not in r]) == len(예약) and all(any((x.get("name") or "") in r for r in 화면_예약목록) for x in 예약)
-
-# ── 동작 전후를 보는 카드(12-19, 모양 확인용으로 손으로 씀) ──
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 20743→20743 위반·계산 오류 늘지 않음, 망가뜨려 보기 3414번 중 새 것만 잡음 0·옛 것만 잡음 0) 4: 목록 줄의 동작(켜기·모드·풍량·잠금) 글을 보지 않음 / 4: 풍량 한글 이름(약풍·중풍·강풍·자동)을 보지 않음 / 1: 대상(전체·그룹 이름·장비 이름) 표시를 보지 않음 / 4: set에 없는 항목(모드·풍량·설정·잠금)이 줄에 나오는지 보지 않음 / 확실하지 않음: 줄에 켜기·끄기 단추 글이 있을 수 있어 전원은 있는지만 보고, set에 없을 때 나오지 않는지는 보지 않음. 잠금 해제 글은 ''잠금'' 또는 ''해제''로 봄'
+  기대: 'len([r for r in 화면_예약목록 if "예약 없음" not in r]) == len(예약) and all(any((x.get("name") or "") in r for r in 화면_예약목록) for x in 예약) and all(any(r.startswith(str(x["no"]) + (x.get("name") or "")) and ("설정 " + str(round(x["set"]["setTemp"] * 1.8 + 32) if 단위 == "F" else int(x["set"]["setTemp"])) + "°" + 단위) in r for r in 화면_예약목록) for x in 예약 if isinstance(x.get("set"), dict) and isinstance(x["set"].get("setTemp"), (int, float)) and (단위 == "F" or x["set"]["setTemp"] == int(x["set"]["setTemp"]))) and all(any(r.startswith(p) and all(m in t for m in ([(''켜기'' if s[''status''] == ''OPERATION'' else ''끄기'')] if ''status'' in s else []) + ([''모드 '' + {''COOL'': ''냉방'', ''HEAT'': ''난방'', ''FAN'': ''송풍'', ''DRY'': ''제습'', ''AUTO'': ''자동''}.get(s[''mode''], str(s[''mode'']))] if ''mode'' in s else []) + ([''풍량 '' + {''LOW'': ''약풍'', ''MED'': ''중풍'', ''HIGH'': ''강풍'', ''AUTO'': ''자동''}.get(s[''fanSpeed''], str(s[''fanSpeed'']))] if ''fanSpeed'' in s else []) + ([''전체''] if x.get(''target'') == ''ALL'' else [x[''target''][2:]] if str(x.get(''target'')).startswith(''G:'') else [장비[int(k)][''name''] for k in str(x.get(''target''))[2:].split('','') if k.strip().isdigit() and int(k) in 장비] if str(x.get(''target'')).startswith(''D:'') else [])) and (''모드 '' in u) == (''mode'' in s) and (''풍량 '' in u) == (''fanSpeed'' in s) and (''설정 '' in u) == (''setTemp'' in s) and (''잠금'' in u or ''해제'' in u) == (''locked'' in s) for r in 화면_예약목록 for t in [r[len(p):]] for u in [t.replace(x[''target''][2:], '''') if str(x.get(''target'')).startswith(''G:'') and len(x[''target'']) > 2 else t]) for x in 예약 for p in [str(x[''no'']) + (x.get(''name'') or '''')] for s in [x.get(''set'')] if isinstance(s, dict))'
+  값: (화면_예약목록, [(x.get('no'), x.get('name'), x.get('target'), x.get('set')) for x in 예약])
 공통:
   그룹밖: "[j for j in 장비 if not any(j in g['ids'] for g in 그룹)]"
+  일괄대상: '[] if 동작 != "quick_power" else list(전.장비) if 인자.get("key") == "ALL" else [k for k in 전.장비 if not any(k in g["ids"] for g in 전.그룹)] if 인자.get("key") == "NG" else [k for k in next((g["ids"] for g in 전.그룹 if "G:" + g["name"] == 인자.get("key")), []) if k in 전.장비]'   # 그룹 일괄 켜기·끄기가 고른 장비(12-23)
+  막성공명령: '[c for c in 명령 if c["result"] == "DONE" and not any(o["id"] == c["id"] and o["seq"] == c["seq"] and o["done"] is not None for o in 전.명령)]'   # 이 단계에 '성공'으로 끝난 명령(12-20 D-182). 한 동작 안에서 보내고 끝난 명령(API)도 셈(12-23 사전 점검)
+  # 끝난요청: 앞 단계에서 보내 이번 단계에 성공으로 끝난 명령 가운데 요청값(set)이 기록에 있고, 끝난 값을 바꿀 다른 일이 없던 것(12-22 관찰 넓히기, 옛 기록에는 set이 없어 빈 목록)
+  끝난요청: '[c for c in 막성공명령 if c.get("set") and c["id"] in 장비 and 게이트웨이 and 전.게이트웨이 and not 장비[c["id"]]["errorCode"] and 동작 not in ("local_temp", "local_power", "setup_error", "setup_clear_error") and not any(o["id"] == c["id"] and o["seq"] > c["seq"] for o in 명령)]'
   상태칸: >-
     {"운전": [j for j, d in 장비.items() if d["status"] == "OPERATION" and not d.get("errorCode")],
      "정지": [j for j, d in 장비.items() if d["status"] not in ("OPERATION", "OFFLINE") and not d.get("errorCode")],
@@ -51,60 +60,70 @@ R-AUTH-001-V2-2:
   기대: (API["상태"], API["오류코드"]) == (403, "FORBIDDEN")
   값: (API["상태"], API["오류코드"])
 R-GATEWAY-001-V2-1:
-  언제: PATCH검사대상 and API["역할"] != "VIEWER" and not 전.게이트웨이
-  기대: (API["상태"], API["오류코드"]) == (503, "GATEWAY_OFFLINE")
-  값: (API["상태"], API["오류코드"])
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 32→71 위반·계산 오류 늘지 않음, 망가뜨려 보기 348번 중 새 것만 잡음 235·옛 것만 잡음 0) 1: 카드가 POST /api/commands도 말하는데 식은 PATCH만 봄 — 본문이 맞는(다른 400 사유가 없는) 여러 대 명령을 더함(건물 전체 끄기 emergency는 뺌) / 1: unchanged(장비 값 그대로)를 보지 않음'
+  언제: API is not None and API["역할"] != "VIEWER" and not 전.게이트웨이 and (PATCH검사대상 or (API["방법"] == "POST" and API["경로"] == "/api/commands" and isinstance(API["본문"], dict) and not API["본문"].get("emergency") and isinstance(API["본문"].get("set"), dict) and bool(API["본문"]["set"]) and all(k in ("status", "mode", "setTemp", "fanSpeed", "locked") for k in API["본문"]["set"]) and ("setTemp" not in API["본문"]["set"] or isinstance(API["본문"]["set"]["setTemp"], int) and not isinstance(API["본문"]["set"]["setTemp"], bool) and 16 <= API["본문"]["set"]["setTemp"] <= 30) and API["본문"]["set"].get("mode", "COOL") in ("COOL", "HEAT", "FAN", "DRY", "AUTO") and API["본문"]["set"].get("fanSpeed", "LOW") in ("LOW", "MED", "HIGH", "AUTO") and API["본문"]["set"].get("status", "STOP") in ("OPERATION", "STOP") and isinstance(API["본문"]["set"].get("locked", False), bool) and ((isinstance(API["본문"].get("deviceIds"), list) and bool(API["본문"]["deviceIds"]) and all(v in 전.장비 for v in API["본문"]["deviceIds"])) or API["본문"].get("target") == "ALL")))
+  기대: (API["상태"], API["오류코드"]) == (503, "GATEWAY_OFFLINE") and all(장비[j][f] == 전.장비[j][f] for j in 전.장비 if j in 장비 and j not in 전.처리중 and j not in 전.재부팅중 for f in ("status", "mode", "setTemp", "fanSpeed", "locked"))
+  값: '((API["상태"], API["오류코드"]), {j: [f for f in ("status", "mode", "setTemp", "fanSpeed", "locked") if 장비[j][f] != 전.장비[j][f]] for j in 전.장비 if j in 장비 and any(장비[j][f] != 전.장비[j][f] for f in ("status", "mode", "setTemp", "fanSpeed", "locked"))})'
 R-CMD-002-7:
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 5→5 위반·계산 오류 늘지 않음, 망가뜨려 보기 235번 중 새 것만 잡음 2·옛 것만 잡음 0) unchanged: 새 명령이 생기지 않았는지, 값이 그대로인지 보지 않음'
   언제: PATCH검사대상 and API["역할"] != "VIEWER" and 전.게이트웨이 and PATCH장비 in 요청때_바쁨 and PATCH장비 not in 전.재부팅중
-  기대: (API["상태"], API["오류코드"]) == (409, "BUSY")
-  값: (API["상태"], API["오류코드"])
+  기대: (API["상태"], API["오류코드"]) == (409, "BUSY") and not any(c["id"] == PATCH장비 and c["seq"] not in {o["seq"] for o in 전.명령} for c in 명령) and (PATCH장비 not in 장비 or any(c["id"] == PATCH장비 and c["done"] is not None and c["seq"] in {p["seq"] for p in 전.명령 if p["done"] is None} for c in 명령) or all(장비[PATCH장비][f] == 전.장비[PATCH장비][f] for f in ("status", "mode", "setTemp", "fanSpeed", "locked")))
+  값: (API["상태"], API["오류코드"], [c["seq"] for c in 명령 if c["id"] == PATCH장비 and c["seq"] not in {o["seq"] for o in 전.명령}])
 R-API-002-1:
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 332→332 위반·계산 오류 늘지 않음, 망가뜨려 보기 3472번 중 새 것만 잡음 30·옛 것만 잡음 0) 4: 이름표가 표에 있는 글자인지, 상태 번호와 짝이 맞는지 보지 않음 → (상태, code)가 13절 표의 15쌍 안이어야 함'
   언제: API is not None and isinstance(API["상태"], int) and API["상태"] >= 400
-  기대: isinstance(API["응답"], dict) and isinstance(API["응답"].get("error"), dict) and bool(API["응답"]["error"].get("code")) and bool(API["응답"]["error"].get("message"))
-  값: API["응답"]
+  기대: isinstance(API["응답"], dict) and isinstance(API["응답"].get("error"), dict) and bool(API["응답"]["error"].get("code")) and bool(API["응답"]["error"].get("message")) and (API["상태"], API["응답"]["error"].get("code")) in [(400, "BAD_REQUEST"), (400, "BAD_QUERY"), (400, "BAD_JSON"), (403, "FORBIDDEN"), (404, "NOT_FOUND"), (405, "METHOD_NOT_ALLOWED"), (409, "BUSY"), (409, "DEVICE_ERROR"), (409, "DUPLICATE"), (409, "IN_OTHER_GROUP"), (409, "IN_USE"), (409, "LIMIT"), (409, "NOTHING_ACCEPTED"), (423, "LOCKED"), (503, "GATEWAY_OFFLINE")]
+  값: (API["상태"], API["응답"])
 R-API-004-6:
-  언제: API is not None and API["방법"] == "GET" and API["경로"] == "/api/devices" and 찾기(r"unit=(?![CF]\b)", API["주소"]) is not None
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 6→6 위반·계산 오류 늘지 않음, 망가뜨려 보기 228번 중 새 것만 잡음 0·옛 것만 잡음 0) 1: 카드가 말한 세 경로 중 /api/devices만 보고 /api/devices/{id}·/api/status를 보지 않음(없는 장비 번호는 404와 겹쳐 뺌)'
+  언제: API is not None and API["방법"] == "GET" and (API["경로"] in ("/api/devices", "/api/status") or (찾기(r"^/api/devices/(\d+)$", API["경로"]) is not None and int(찾기(r"^/api/devices/(\d+)$", API["경로"])[0]) in 전.장비)) and 찾기(r"unit=(?![CF]\b)", API["주소"]) is not None
   기대: (API["상태"], API["오류코드"]) == (400, "BAD_QUERY")
   값: (API["상태"], API["오류코드"])
 R-HIST-004-1:
-  대상: "[h for h in 새이력 if h.get('device') not in {전.장비[j]['name'] for j in 전.처리중 if j in 전.장비} and 동작 != 'clock_advance']"
-  기대: "i.get('detail', '').startswith('(API)') if 동작 == 'api' and i.get('type') == '제어' and '그룹' not in i.get('detail', '') else (동작 == 'api' or not i.get('detail', '').startswith('(API)'))"
-  값: i.get("detail")
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 6749→7048 위반·계산 오류 늘지 않음, 망가뜨려 보기 3455번 중 새 것만 잡음 0·옛 것만 잡음 0) 1: API로 한 그룹·예약 만들기·바꾸기·지우기 이력에 ''(API)''가 있는지 보지 않음 / 2: 예약이 시각에 실행된 이력(clock_advance)을 대상에서 빼서, 거기 ''(API)''가 붙어도 못 봄'
+  대상: '[h for h in 새이력 if h.get(''device'') not in {전.장비[j][''name''] for j in 전.처리중 if j in 전.장비} and (동작 != ''clock_advance'' or h.get(''type'') == ''예약'')]'
+  기대: (i.get('detail', '').startswith('(API)') if i.get('type') == '제어' and '그룹' not in i.get('detail', '') else '(API)' in i.get('detail', '')) if 동작 == 'api' and (i.get('type') == '제어' and '그룹' not in i.get('detail', '') or 찾기(r'^/api/(groups|schedules)', API['경로']) is not None and API['방법'] != 'GET' and isinstance(API['상태'], int) and 200 <= API['상태'] < 300) else (동작 == 'api' or not i.get('detail', '').startswith('(API)'))
+  값: i.get('detail')
 R-CMD-001-1:
-  대상: "[j for j in 명령 if j['result'] == 'DONE' and j.get('done') is not None and j['seq'] not in {o['seq'] for o in 전.명령 if o.get('done') is not None}]"
-  기대: i["done"] - i["sent"] <= 1750
-  값: i["done"] - i["sent"]
-R-GRP-008-1:   # 현황판: 열 = 전체·그룹마다·그룹 밖(그룹이 있고 그룹 밖 장비가 있을 때), 칸 = 그 열 장비 중 그 상태인 수
+  고친 까닭: (12-22 관찰 넓히기 요청값·읽는 순간, 결함 없는 판 기록 다섯 개·일부러 틀리게 해 보기, 켜짐 21312→21312, 위반·계산 오류 0) 1.7초 안에 "요청값으로" 바뀌는지를 보지 못했음(시간만 봄)
+  대상: '[(''명령'', c) for c in 명령 if c[''result''] == ''DONE'' and c.get(''done'') is not None and c[''seq''] not in {o[''seq''] for o in 전.명령 if o.get(''done'') is not None}] + [(''안끝남'', c) for c in 명령 if c.get(''done'') is None and c[''id''] in 처리중 and 지금시각 - c[''sent''] > 2700] + [(''배지'', j) for j in 화면_배지 if j in 장비] + [(''그대로'', j) for j in 처리중 if j not in 전.처리중 and j in 장비 and j in 전.장비 and 동작 not in (''clock_advance'', ''clock_set'')]'
+  기대: ((i[0] != '명령' or 300 <= i[1]['done'] - i[1]['sent'] <= 1750) and i[0] != '안끝남' and (i[0] != '배지' or 화면갱신대기 or i[1] in 화면_옛값장비 or ('처리 중' in 화면_배지[i[1]]) == (i[1] in 처리중)) and (i[0] != '그대로' or all(장비[i[1]][f] == 전.장비[i[1]][f] for f in ('status', 'mode', 'setTemp', 'fanSpeed', 'locked')))) and (i[0] != "명령" or i[1] not in 끝난요청 or all(장비[i[1]["id"]][f] == v for f, v in i[1]["set"].items()))
+  값: '(i[0], i[1][''done''] - i[1][''sent'']) if i[0] == ''명령'' else (i[0], 지금시각 - i[1][''sent'']) if i[0] == ''안끝남'' else (i[0], i[1], 화면_배지.get(i[1]), sorted(처리중)) if i[0] == ''배지'' else (i[0], i[1], {f: (전.장비[i[1]][f], 장비[i[1]][f]) for f in (''status'', ''mode'', ''setTemp'', ''fanSpeed'', ''locked'') if 장비[i[1]][f] != 전.장비[i[1]][f]})'
+R-GRP-008-1:
+  고친 까닭: (12-22 관찰 넓히기, 결함 없는 판 3기록·망가뜨려 보기·콕 집어 확인, 켜짐 20743→20743, 위반·계산 오류 0) 메모의 "API 상태 수도 같음"(GET /api/status)을 보지 않았음
   언제: bool(화면_현황판) and bool(화면_현황판열) and not 화면_옛값장비
-  기대: >-
-    화면_현황판열 == ["전체"] + [g["name"] for g in 그룹] + (["그룹 밖"] if 그룹 and 그룹밖 else [])
-    and all((화면_현황판.get(row) or {}).get(col) == len([j for j in 상태칸[row] if j in 현황열[col]]) for row in 상태칸 for col in 화면_현황판열)
+  기대: (화면_현황판열 == ["전체"] + [g["name"] for g in 그룹] + (["그룹 밖"] if 그룹 and 그룹밖 else []) and all((화면_현황판.get(row) or {}).get(col) == len([j for j in 상태칸[row] if j in 현황열[col]]) for row in 상태칸 for col in 화면_현황판열)) and (API is None or API["방법"] != "GET" or API["주소"] != "/api/status" or API["상태"] != 200 or bool(전.처리중) or bool(전.재부팅중) or all(API["응답"]["counts"].get(k) == len(상태칸[row]) for k, row in (("run", "운전"), ("stop", "정지"), ("off", "통신 불가"), ("err", "에러"))))
   값: (화면_현황판열, 화면_현황판)
 R-LOCAL-004-4:
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 10→10 위반·계산 오류 늘지 않음, 망가뜨려 보기 587번 중 새 것만 잡음 5·옛 것만 잡음 0) 1: 거부 뒤 값이 그대로인지 안 봄 → 새 명령이 없고 본문 항목 값이 그대로여야 함(처리 중·게이트웨이·오류 변화는 뺌)'
   언제: PATCH검사대상 and API["역할"] != "VIEWER" and 전.게이트웨이 and PATCH장비 in 요청때_바쁨 and PATCH장비 in 전.재부팅중
-  기대: (API["상태"], API["오류코드"]) == (409, "BUSY")
-  값: (API["상태"], API["오류코드"])
+  기대: (API["상태"], API["오류코드"]) == (409, "BUSY") and not any(c["id"] == PATCH장비 and c["seq"] not in {o["seq"] for o in 전.명령} for c in 명령) and (PATCH장비 not in 장비 or PATCH장비 in 전.처리중 or not 게이트웨이 or (장비[PATCH장비]["errorCode"] or None) != (전.장비[PATCH장비]["errorCode"] or None) or all(장비[PATCH장비][k] == 전.장비[PATCH장비][k] for k in API["본문"]))
+  값: '(API["상태"], API["오류코드"], {k: 장비[PATCH장비][k] for k in API["본문"]} if PATCH장비 in 장비 else None)'
 R-ERROR-001-V2-1:
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 9→9 위반·계산 오류 늘지 않음, 망가뜨려 보기 347번 중 새 것만 잡음 15·옛 것만 잡음 0) 1: unchanged(고장 장비 값·오류 코드가 그대로)를 보지 않음 — 응답 코드만 봄'
   언제: PATCH앞조건 and bool(전.장비[PATCH장비]["errorCode"])
-  기대: (API["상태"], API["오류코드"]) == (409, "DEVICE_ERROR")
-  값: (API["상태"], API["오류코드"])
+  기대: (API["상태"], API["오류코드"]) == (409, "DEVICE_ERROR") and (PATCH장비 in 전.처리중 or PATCH장비 in 전.재부팅중 or PATCH장비 not in 장비 or all(장비[PATCH장비][f] == 전.장비[PATCH장비][f] for f in ("status", "mode", "setTemp", "fanSpeed", "locked", "errorCode")))
+  값: '((API["상태"], API["오류코드"]), {f: (전.장비[PATCH장비][f], 장비[PATCH장비][f]) for f in ("status", "mode", "setTemp", "fanSpeed", "locked", "errorCode") if PATCH장비 in 장비 and 장비[PATCH장비][f] != 전.장비[PATCH장비][f]})'
 R-LOCK-001-V2-2:
+  고친 까닭: '(12-21 D-182 조각 대조, 결함 없는 판 3기록 켜짐 4→4 위반·계산 오류 늘지 않음, 망가뜨려 보기 116번 중 새 것만 잡음 5·옛 것만 잡음 0) 1: unchanged(거부된 장비 값이 그대로)를 보지 않음 — 응답 코드만 봄'
   언제: PATCH앞조건 and not 전.장비[PATCH장비]["errorCode"] and 전.장비[PATCH장비]["locked"] and API["본문"].get("locked") is not False
-  기대: (API["상태"], API["오류코드"]) == (423, "LOCKED")
-  값: (API["상태"], API["오류코드"])
+  기대: (API["상태"], API["오류코드"]) == (423, "LOCKED") and (PATCH장비 in 전.처리중 or PATCH장비 in 전.재부팅중 or PATCH장비 not in 장비 or all(장비[PATCH장비][f] == 전.장비[PATCH장비][f] for f in ("status", "mode", "setTemp", "fanSpeed", "locked")))
+  값: '((API["상태"], API["오류코드"]), {f: (전.장비[PATCH장비][f], 장비[PATCH장비][f]) for f in ("status", "mode", "setTemp", "fanSpeed", "locked") if PATCH장비 in 장비 and 장비[PATCH장비][f] != 전.장비[PATCH장비][f]})'
 R-TEMP-001-V2-1:
   언제: PATCH장비 is not None and PATCH장비 in 전.장비 and not PATCH본문맞음
   기대: (API["상태"], API["오류코드"]) == (400, "BAD_REQUEST")
   값: (API["상태"], API["오류코드"])
 R-API-001-1:
-  언제: PATCH받음
-  기대: API["상태"] == 202
-  값: (API["상태"], API["오류코드"])
+  고친 까닭: (12-22 관찰 넓히기 명령 번호, 결함 없는 판 기록 다섯 개·일부러 틀리게 해 보기, 켜짐 1187→1187, 위반·계산 오류 0) 제어 202 응답에 명령 번호(commandId)가 있는지를 보지 않았음
+  언제: API is not None and isinstance(API['상태'], int) and API['역할'] != 'VIEWER' and (PATCH받음 or any(찾기(p, API['경로']) is not None and API['방법'] in m for p, m in [(r'^/api/health$', ('GET',)), (r'^/api/devices$', ('GET',)), (r'^/api/devices/[^/]+$', ('GET', 'PATCH')), (r'^/api/commands$', ('POST',)), (r'^/api/commands/[^/]+$', ('GET',)), (r'^/api/status$', ('GET',)), (r'^/api/groups$', ('GET', 'POST')), (r'^/api/groups/[^/]+$', ('PUT', 'DELETE')), (r'^/api/schedules$', ('GET', 'POST')), (r'^/api/schedules/[^/]+$', ('PATCH', 'DELETE')), (r'^/api/history$', ('GET',))]))
+  기대: ((not PATCH받음 or API['상태'] == 202) and API['상태'] != 405 and (API['상태'] != 404 or not ((API['방법'] == 'GET' and 찾기(r'^/api/(health|devices|status|groups|schedules|history)$', API['경로']) is not None) or (API['방법'] in ('GET', 'PATCH') and 찾기(r'^/api/devices/(\d+)$', API['경로']) is not None and int(찾기(r'^/api/devices/(\d+)$', API['경로'])[0]) in 전.장비) or (API['방법'] in ('PATCH', 'DELETE') and 찾기(r'^/api/schedules/(\d+)$', API['경로']) is not None and int(찾기(r'^/api/schedules/(\d+)$', API['경로'])[0]) in [x['no'] for x in 전.예약]) or (API['방법'] in ('PUT', 'DELETE') and 찾기(r'^/api/groups/([^/%+]+)$', API['경로']) is not None and 찾기(r'^/api/groups/([^/%+]+)$', API['경로'])[0] in [g['name'] for g in 전.그룹]))) and (not (API['방법'] == 'GET' and 찾기(r'\?', API['주소']) is None and (찾기(r'^/api/(health|devices|status|groups|schedules|history)$', API['경로']) is not None or (찾기(r'^/api/devices/(\d+)$', API['경로']) is not None and int(찾기(r'^/api/devices/(\d+)$', API['경로'])[0]) in 전.장비))) or 200 <= API['상태'] < 300) and (not (API['방법'] == 'POST' and API['경로'] == '/api/groups' and 200 <= API['상태'] < 300) or API['상태'] == 201) and (not (API['방법'] == 'POST' and API['경로'] == '/api/commands' and 200 <= API['상태'] < 300) or API['상태'] == 202) and (not (API['방법'] == 'DELETE' and 전.게이트웨이 and 찾기(r'^/api/schedules/(\d+)$', API['경로']) is not None and int(찾기(r'^/api/schedules/(\d+)$', API['경로'])[0]) in [x['no'] for x in 전.예약]) or 200 <= API['상태'] < 300) and (not (API['방법'] == 'PATCH' and 전.게이트웨이 and 찾기(r'^/api/schedules/(\d+)$', API['경로']) is not None and int(찾기(r'^/api/schedules/(\d+)$', API['경로'])[0]) in [x['no'] for x in 전.예약] and isinstance(API['본문'], dict) and list(API['본문']) == ['enabled'] and isinstance(API['본문']['enabled'], bool)) or 200 <= API['상태'] < 300) and (not (API['방법'] == 'DELETE' and 전.게이트웨이 and 찾기(r'^/api/groups/([^/%+]+)$', API['경로']) is not None and 찾기(r'^/api/groups/([^/%+]+)$', API['경로'])[0] in [g['name'] for g in 전.그룹] and not any(x.get('enabled') and str(x.get('target') or '').startswith('G') for x in 전.예약)) or 200 <= API['상태'] < 300)) and (API["상태"] != 202 or (isinstance(API["응답"], dict) and isinstance(API["응답"].get("commandId"), str) and bool(API["응답"]["commandId"].strip())))
+  값: (API['방법'], API['주소'], API['상태'], API['오류코드'])
 R-API-003-1:
-  언제: PATCH받음 and API["상태"] == 202 and PATCH장비 not in 응답없음
-  대상: "[(f, v) for f, v in API['본문'].items() if not (전.장비[PATCH장비]['locked'] and f != 'locked')]"
-  기대: 장비[PATCH장비][i[0]] == i[1]
-  값: (i[0], 장비[PATCH장비][i[0]])
+  고친 까닭: (12-22 관찰 넓히기 명령 번호, 결함 없는 판 기록 다섯 개·일부러 틀리게 해 보기, 켜짐 209→209, 위반·계산 오류 0) 응답에 아무 정수(장비 번호)나 있으면 명령 번호가 있다고 봤음 → commandId를 봄
+  언제: PATCH받음 or (API is not None and API['방법'] == 'POST' and API['경로'] == '/api/commands' and API['역할'] != 'VIEWER' and 전.게이트웨이 and isinstance(API['본문'], dict) and not API['본문'].get('emergency') and isinstance(API['본문'].get('deviceIds'), list) and len(API['본문']['deviceIds']) > 0 and all(isinstance(j, int) and not isinstance(j, bool) and j in 전.장비 for j in API['본문']['deviceIds']) and isinstance(API['본문'].get('set'), dict) and bool(API['본문']['set']) and all(k in ('status', 'mode', 'setTemp', 'fanSpeed', 'locked') for k in API['본문']['set']) and ('setTemp' not in API['본문']['set'] or isinstance(API['본문']['set']['setTemp'], int) and not isinstance(API['본문']['set']['setTemp'], bool) and 16 <= API['본문']['set']['setTemp'] <= 30) and API['본문']['set'].get('mode', 'COOL') in ('COOL', 'HEAT', 'FAN', 'DRY', 'AUTO') and API['본문']['set'].get('fanSpeed', 'LOW') in ('LOW', 'MED', 'HIGH', 'AUTO') and API['본문']['set'].get('status', 'STOP') in ('OPERATION', 'STOP') and isinstance(API['본문']['set'].get('locked', False), bool) and any(j not in 요청때_바쁨 and not 전.장비[j]['errorCode'] and not (전.장비[j]['locked'] and API['본문']['set'].get('locked') is not False) for j in API['본문']['deviceIds']))
+  대상: '[(''번호'', None, None)] + ([(''값'', f, v) for f, v in API[''본문''].items() if not (전.장비[PATCH장비][''locked''] and f != ''locked'')] if PATCH받음 and API[''상태''] == 202 and PATCH장비 not in 시험고장 and PATCH장비 not in 처리중 else [])'
+  기대: (API['상태'] == 202 and isinstance(API['응답'], dict) and (isinstance(API["응답"], dict) and isinstance(API["응답"].get("commandId"), str) and bool(API["응답"]["commandId"].strip()))) if i[0] == '번호' else 장비[PATCH장비][i[1]] == i[2]
+  값: (API['상태'], API['응답']) if i[0] == '번호' else (i[1], 장비[PATCH장비][i[1]])
 PAGE-ERROR:   # 카드 글이 없는 기본 검사(AGENTS 4-1: 사용자 동작 중 페이지 오류는 결함 후보). 어느 제품이든 같아 AI 초안 없이 손으로 둠(D-176)
   언제: 사람동작
   기대: not 페이지오류

@@ -44,7 +44,8 @@ READ_V2 = r"""() => {
     },
     // 명령 기록과 읽은 시각: 판정이 '읽는 순간'에 흔들리지 않게 씀(2026-12-01). 매번 달라지므로 internal 밖에 둠(무반응 단서 비교에서 빠짐)
     timing: { now: performance.now(),
-      jobs: (V.jobLog || []).slice(-60).map(j => ({ id: j.id, seq: j.seq, sent: j.sentAt, done: j.doneAt == null ? null : j.doneAt, result: j.result })),
+      jobs: (V.jobLog || []).slice(-60).map(j => ({ id: j.id, seq: j.seq, sent: j.sentAt, done: j.doneAt == null ? null : j.doneAt, result: j.result,
+        set: j.keys && j.after ? Object.fromEntries(j.keys.map(k => [k, j.after[k]])) : null })),   // 요청값(바꿀 항목만): 기다리지 않은 적용이 뒤 단계에서 끝날 때 맞는 값으로 바뀌었나 보려고(12-22)
       reboots: (V.rebootLog || []).slice(-30).map(r => ({ id: r.id, start: r.start, end: r.end })),
       gw: (V.gwLog || []).slice(-20), render_max: V.renderMax || 0 },
     screen: {

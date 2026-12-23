@@ -14,7 +14,7 @@
 
 ## 식 문법
 - 파이썬 식의 작은 부분만 씁니다: 비교, and·or·not, 산술, `in`, 목록·집합·사전 만들기와 `[… for … in … if …]`, 첨자, 사전·글의 메서드(get, items, startswith 등).
-- 쓸 수 있는 함수: len, all, any, set, sorted, min, max, sum, abs, round, next, zip, list, int, str, isinstance, dict, tuple, range, bool, float, 그리고 `찾기(정규식, 글)`(묶음 목록, 없으면 None).
+- 쓸 수 있는 함수: len, all, any, set, sorted, min, max, sum, abs, round, next, zip, list, int, str, isinstance, dict, tuple, range, bool, float, 그리고 `찾기(정규식, 글)`(묶음 목록, 없으면 None), `받침(글)`(마지막 글자의 받침 번호, 없으면 0, ㄹ은 8).
 - 쓰면 안 되는 것: 람다, 밑줄로 시작하는 이름, import, 낱말 사전에 없는 이름.
 - 이름: 낱말 사전의 낱말(동작 뒤 값), `전.낱말`(동작 전 값), 공통 식 이름, 그리고 대상 항목 `i`.
 

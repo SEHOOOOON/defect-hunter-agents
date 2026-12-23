@@ -108,7 +108,8 @@ class FreeHunter:
             elif m not in ev or e not in ev[m] or rec is None:
                 why = "없는 묶음·단계 ID"
             elif it.get("symptom") == "wrong_text":
-                q = (it.get("quote") or "").strip()
+                q = (it.get("quote") or "").strip().rstrip("…")   # '…'는 지도가 긴 글을 줄이며 붙인 것
+                it = {**it, "quote": q}   # 재현 스크립트도 같은 글을 찾게
                 if len(q) < 3 or q not in screen_map.text_after(rec):
                     why = "인용한 글이 그 단계 화면·안내에 없음"
             elif it.get("symptom") == "no_change":

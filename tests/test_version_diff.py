@@ -54,3 +54,23 @@ def test_고른_모양을_동작_고정_시험_파일로_만듦(tmp_path):
         for p in out.glob("*"):
             p.unlink()
         out.rmdir()
+
+
+def test_v2_기능의_달라짐도_보고_시각만_다른_이력은_안_셈():
+    def rec(hist, stop, status):
+        s0 = _state("COOL")
+        s0["screen"]["overview"] = {"stop": "0"}
+        s0["internal"]["v2"] = {"history_tail": [{"n": 1, "t": "월 08:00", "type": "제어", "device": "-", "detail": "앞"}]}
+        s1 = json.loads(json.dumps(s0))
+        s1["screen"]["overview"] = {"stop": stop}
+        s1["internal"]["v2"]["history_tail"].append(hist)
+        return {"ok": True, "before": s0, "state": s1, "toasts": [], "api": {"status": status, "response": {}}}
+    row = {"n": 2, "t": "월 08:01", "type": "알람", "device": "IDU-01", "detail": "CH05"}
+    a, b = vd.effect(None, rec(row, "1", 200)), vd.effect(None, rec({**row, "t": "월 09:00", "device": "-"}, "2", 409))
+    assert {k for k in {**a, **b} if a.get(k) != b.get(k)} == {"새 이력", "화면의 요약", "API 응답"}
+    assert a["새 이력"] == vd.effect(None, rec({**row, "t": "월 10:00"}, "1", 200))["새 이력"]
+
+
+def test_실행_파일은_윈도우_줄_끝():
+    raw = (ROOT / "새버전_탐색.bat").read_bytes()
+    assert raw.count(b"\n") == raw.count(b"\r\n") > 5
