@@ -12,6 +12,11 @@ on:
         type: choice
         options: [v2_base, v3_base]
         default: v2_base
+      set:
+        description: "문제 묶음 폴더(예비 = v3_예비판)"
+        type: choice
+        options: [v3_결함판, v3_예비판]
+        default: v3_결함판
       routes:
         description: "저장한 길을 더함(약 470동작, AI 안 씀)"
         type: boolean
@@ -69,7 +74,7 @@ jobs:
         env: { PYTHONIOENCODING: utf-8, BOARDS: "${{ inputs.boards }}" }
         run: |
           set -f
-          python tools/v3_결함판.py matrix sealed/v3_결함판 $BOARDS >> "$GITHUB_OUTPUT"
+          python tools/v3_결함판.py matrix sealed/${{ inputs.set }} $BOARDS >> "$GITHUB_OUTPUT"
 
   charters:
     needs: prepare
@@ -93,7 +98,7 @@ jobs:
       - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
       - name: 결함마다 동작 목록을 결함 판과 결함 없는 판에 돌림
         env: { PYTHONIOENCODING: utf-8 }
-        run: python tools/v3_결함판.py charters sealed/v3_결함판 ${{ matrix.shard }} 7
+        run: python tools/v3_결함판.py charters sealed/${{ inputs.set }} ${{ matrix.shard }} 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: "rec-charters-${{ matrix.shard }}", path: "runs/", retention-days: 14, overwrite: true }
@@ -119,7 +124,7 @@ jobs:
       - name: 정답을 지우고 이 판만 남김(탐색하는 컴퓨터에 정답을 두지 않음)
         run: |
           mkdir keep
-          if [ "${{ matrix.board }}" != clean ]; then mv "sealed/v3_결함판/묶음/${{ matrix.board }}/virtual-controller.html" keep/; else cp "target/$P3_CLEAN/virtual-controller.html" keep/; fi
+          if [ "${{ matrix.board }}" != clean ]; then mv "sealed/${{ inputs.set }}/묶음/${{ matrix.board }}/virtual-controller.html" keep/; else cp "target/$P3_CLEAN/virtual-controller.html" keep/; fi
           rm -rf sealed
           test -f keep/virtual-controller.html
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -180,7 +185,7 @@ jobs:
       - name: 신고를 결함에 맞춤(로그에는 수만)
         env: { PYTHONIOENCODING: utf-8, P3_WORKERS: "4" }
         run: |
-          python tools/v3_결함판.py match sealed/v3_결함판 "${{ matrix.board }}"
+          python tools/v3_결함판.py match sealed/${{ inputs.set }} "${{ matrix.board }}"
           mkdir -p "fit/T-explore-${{ matrix.board }}" && cp "runs/T-explore-${{ matrix.board }}/맞춤.json" "fit/T-explore-${{ matrix.board }}/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "rec-match-${{ matrix.board }}", path: "fit/", retention-days: 14, overwrite: true }
@@ -214,7 +219,7 @@ jobs:
         run: |
           for f in runs/T-explore-*/steps.jsonl.gz; do [ -f "$f" ] && gunzip "$f"; done
           python tools/v3_결함판.py lock check
-          python tools/v3_결함판.py grade sealed/v3_결함판 _out | tee _out_합계.txt
+          python tools/v3_결함판.py grade sealed/${{ inputs.set }} _out | tee _out_합계.txt
           mv _out_합계.txt _out/합계.txt
           cp evaluation/v3_2단계_다시재기_지문.json _out/
           echo "${GITHUB_SHA}" > _out/커밋.txt
