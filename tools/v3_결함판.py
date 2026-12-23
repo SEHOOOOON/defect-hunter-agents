@@ -220,19 +220,40 @@ def three(off: Path, on: Path) -> dict:
     """같은 결함끼리 짝지어 셈. 한쪽이라도 코드 판정이 안 되면 두 쪽 모두에서 뺌(AI만 유리해지지 않게)."""
     from math import comb
     a, b = (json.loads(p.read_text(encoding="utf-8")) for p in (off, on))
-    pairs, skip = [], 0
+    pairs, skip, kinds = [], 0, {}
     for card in sorted(set(a) & set(b)):
         for x, y, ai, ycode in zip(a[card].get("합쳐서", []), b[card].get("합쳐서", []), b[card].get("AI가 직접", []), b[card].get("코드로", [])):
             if "판정 불가" in (x, ycode):
                 skip += 1
             else:
                 pairs.append((x == "찾음", ai == "찾음", y == "찾음"))
+                kinds.setdefault({"없음-B": "B 검사 없는 버그", "없음-C": "C 겹칠 때만 나는 버그"}.get(card, "A 기존 기능"), []).append(pairs[-1])
     only_on, only_off = sum(y and not x for x, _, y in pairs), sum(x and not y for x, _, y in pairs)
     n = only_on + only_off
-    return {"견준 결함": len(pairs), "뺀 결함(판정 불가)": skip, "1 코드만(AI 끔)": sum(p[0] for p in pairs),
+    by = {k: {"결함": len(v), "코드만": sum(p[0] for p in v), "AI가 직접": sum(p[1] for p in v), "합쳐서": sum(p[2] for p in v)} for k, v in kinds.items()}
+    return {"묶음별": by, "견준 결함": len(pairs), "뺀 결함(판정 불가)": skip, "1 코드만(AI 끔)": sum(p[0] for p in pairs),
             "2 AI가 직접(AI 켬)": sum(p[1] for p in pairs), "3 합쳐서(AI 켬)": sum(p[2] for p in pairs),
             "켬만 찾음": only_on, "끔만 찾음": only_off,
             "우연일 확률(정확 검정, 양쪽)": round(min(1.0, 2 * sum(comb(n, i) for i in range(min(only_on, only_off) + 1)) / 2 ** n), 4)}
+
+
+def clean_hits(run: Path, cards) -> dict:
+    """결함 없는 판에서 어긋난 카드 → 횟수와 첫 자리까지의 동작. 0이 아니면 남은 진짜 버그이거나 식이 틀린 것이라 사람이 봄.
+    결함 없는 판은 공개된 화면이라 내용을 적어도 됨."""
+    from adapters.vccs_v2 import observe as ad
+    from hunter import rule_expr
+    from hunter.replay_check import records
+    from tools.expr_compare import MODES
+    out, steps, now = {}, [], None
+    for r in records(run):
+        if r.get("charter_id") != now:
+            steps, now = [], r.get("charter_id")
+        steps.append(r.get("action"))
+        if r.get("ok") and r.get("before") and r.get("state"):
+            for x in rule_expr.evaluate(cards, ad.observe_step(r), ad.VIEWS, MODES["내부"])[0]:
+                one = out.setdefault(x[0], {"횟수": 0, "본 것": [str(y)[:300] for y in x[1:]], "단계": r["id"], "동작": list(steps)})
+                one["횟수"] += 1
+    return out
 
 
 def grade(sealed: Path, out: Path, runs: Path | None = None) -> int:
@@ -281,6 +302,10 @@ def grade(sealed: Path, out: Path, runs: Path | None = None) -> int:
         for k in THREE:
             per_card[card].setdefault(k, []).append(v3[k])
     out.mkdir(parents=True, exist_ok=True)
+    if (runs / "T-explore-clean").exists():
+        clean = clean_hits(runs / "T-explore-clean", cards)
+        (out / "결함_없는_판.json").write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"결함 없는 판에서 어긋난 카드 {len(clean)}장: {', '.join(clean) or '없음'}")
     (out / "결함별.json").write_text(json.dumps(per_defect, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "카드별.json").write_text(json.dumps(per_card, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
     sums = {k: dict(Counter(x for v in per_card.values() for x in v[k])) for k in ("식이 잡나", "탐색에서", *THREE)}

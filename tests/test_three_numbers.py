@@ -28,6 +28,7 @@ def test_three_drops_pairs_either_side_cannot_judge(tmp_path):
     assert (r["견준 결함"], r["뺀 결함(판정 불가)"]) == (4, 2)
     assert (r["1 코드만(AI 끔)"], r["2 AI가 직접(AI 켬)"], r["3 합쳐서(AI 켬)"]) == (2, 1, 3)
     assert (r["켬만 찾음"], r["끔만 찾음"]) == (2, 1)
+    assert r["묶음별"]["A 기존 기능"] == {"결함": 4, "코드만": 2, "AI가 직접": 1, "합쳐서": 3}
 
 
 def test_match_counts_only_symptoms_the_defect_makes(tmp_path, monkeypatch):

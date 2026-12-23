@@ -230,6 +230,7 @@ jobs:
           path: |
             _out/카드별.json
             _out/합계.txt
+            _out/결함_없는_판.json
             _out/v3_2단계_다시재기_지문.json
             _out/커밋.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
